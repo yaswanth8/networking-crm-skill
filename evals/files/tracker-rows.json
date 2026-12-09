@@ -1,0 +1,3 @@
+{"rows":[{"company":"Insight Global","title":"Data Engineer","url":"https://x.example/1","contactName":"Sam Rivera","contactEmail":"Sam.Rivera@example.com","status":"Review"},
+{"company":"Robert Half","title":"ETL Developer","url":"https://x.example/2","contactName":"Kim Park","contactUrl":"https://www.linkedin.com/in/kim-park-x","contactPhone":"555-0100","status":"Review"},
+{"company":"Spam Co","contactName":"Bot","skipReason":"Spam / duplicate"},{"company":"NoContact","title":"x"}]}

@@ -1,0 +1,431 @@
+<title>Networking CRM</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a follow-up queue. Stats strip, "Follow up now" queue, people list with search and filters, per-person timeline, add form, settings. */
+:root {
+  --bg: #f4f4f1; --surface: #ffffff; --fg: #1b1c1f; --muted: #5d5f66; --line: #dfdfe3;
+  --accent: #3f4fb8; --accent-soft: #e4e7f8; --warn: #9a5b00; --warn-soft: #fbefd8;
+  --bad: #b42318; --bad-soft: #fde8e6; --ok: #1f7a4d; --ok-soft: #e2f3ea;
+  --display: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121316; --surface: #1a1b20; --fg: #ebebef; --muted: #a2a3ad; --line: #2c2e36;
+  --accent: #9aa6ff; --accent-soft: #23284a; --warn: #f2b25c; --warn-soft: #3a2a12;
+  --bad: #ff8a7a; --bad-soft: #3a1915; --ok: #6fd3a0; --ok-soft: #14301f; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121316; --surface: #1a1b20; --fg: #ebebef; --muted: #a2a3ad; --line: #2c2e36;
+  --accent: #9aa6ff; --accent-soft: #23284a; --warn: #f2b25c; --warn-soft: #3a2a12;
+  --bad: #ff8a7a; --bad-soft: #3a1915; --ok: #6fd3a0; --ok-soft: #14301f; color-scheme: dark }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { background: var(--bg); color: var(--fg); font-family: var(--display); font-size: 15px; line-height: 1.5; margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 48px }
+main { max-width: 1000px; margin: 0 auto; display: grid; gap: 28px }
+h1 { font-size: 1.9rem; margin: 0; letter-spacing: -0.02em }
+h2 { font-size: 0.95rem; margin: 0; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600 }
+.sub { color: var(--muted); margin: 4px 0 0 }
+.top { display: grid; gap: 16px }
+.totals { display: flex; flex-wrap: wrap; gap: 8px }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 120px; flex: 1 1 120px }
+.stat b { display: block; font-family: var(--mono); font-size: 1.4rem; font-variant-numeric: tabular-nums }
+.stat span { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted) }
+.stat.bad b { color: var(--bad) } .stat.warn b { color: var(--warn) } .stat.acc b { color: var(--accent) }
+.note { padding: 10px 14px; border-radius: 8px; background: var(--warn-soft); border: 1px solid var(--line) }
+.queue { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0 }
+.q { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 14px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent) }
+.q.bad { border-left-color: var(--bad) } .q.warn { border-left-color: var(--warn) } .q.mute { border-left-color: var(--line) }
+.q .why { color: var(--muted); font-size: 0.85rem; grid-column: 1 / -1; overflow-wrap: anywhere }
+.q .qa { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end }
+.bar-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.bar-tools input[type=search] { flex: 1 1 220px; width: auto }
+.chips { display: flex; flex-wrap: wrap; gap: 6px }
+.chip { font-size: 0.78rem; border-radius: 999px; padding: 3px 10px }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600 }
+.list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0 }
+.row { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid;
+  grid-template-columns: 1fr auto; gap: 6px 16px; align-items: center; min-width: 0 }
+.row.over { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad) inset }
+.row.soon { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset }
+.row.dim { opacity: 0.62 }
+.who { min-width: 0; display: grid; gap: 2px }
+.name { font-weight: 600; font-size: 1.02rem; overflow-wrap: anywhere }
+.name small { font-weight: 400; color: var(--muted); font-size: 0.85rem }
+.meta { font-size: 0.8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center }
+.when { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 0.85rem }
+.when span { display: block; font-size: 0.72rem; color: var(--muted); font-family: var(--display) }
+.pill { font-size: 0.7rem; padding: 1px 8px; border-radius: 999px; font-weight: 600; background: var(--accent-soft); color: var(--accent); font-family: var(--display) }
+.pill.warn { background: var(--warn-soft); color: var(--warn) } .pill.bad { background: var(--bad-soft); color: var(--bad) }
+.pill.ok { background: var(--ok-soft); color: var(--ok) } .pill.mute { background: var(--line); color: var(--muted) }
+.detail { grid-column: 1 / -1; display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px }
+.links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.85rem }
+.links a { color: var(--accent) }
+.timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); display: grid; gap: 8px }
+.timeline li { position: relative; font-size: 0.88rem }
+.timeline li::before { content: ""; position: absolute; left: -20px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent) }
+.timeline li.in::before { background: var(--accent) }
+.timeline time { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); margin-right: 6px }
+.jobs { font-size: 0.85rem; display: grid; gap: 2px }
+.actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+button { font: inherit; font-size: 0.8rem; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 5px 10px; cursor: pointer }
+button:hover { border-color: var(--accent) }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600 }
+button.danger { color: var(--bad) }
+button:disabled { opacity: 0.5; cursor: default }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+input, select, textarea { font: inherit; font-size: 0.9rem; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 7px 9px; min-width: 0; width: 100%; height: 38px }
+textarea { height: auto; min-height: 38px; resize: vertical }
+input.num { font-family: var(--mono) }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px }
+.form { display: grid; grid-template-columns: 1.4fr 1.2fr 1.2fr 1fr; gap: 8px; align-items: end }
+.form .wide { grid-column: span 2 }
+.settings { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end }
+label { display: grid; gap: 4px; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; min-width: 0 }
+.edit { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; align-items: end }
+.edit .wide { grid-column: span 3 }
+.empty { border: 1px dashed var(--line); border-radius: 10px; padding: 24px; text-align: center; color: var(--muted) }
+.empty code, .hint code { font-family: var(--mono); background: var(--bg); padding: 1px 5px; border-radius: 4px; color: var(--fg) }
+.hint { font-size: 0.82rem; color: var(--muted); margin: 0 }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 0.85rem }
+@media (max-width: 760px) {
+  .form, .settings, .edit { grid-template-columns: 1fr 1fr } .form .wide, .edit .wide { grid-column: 1 / -1 }
+  .row, .q { grid-template-columns: 1fr } .when { text-align: left } .q .qa { justify-content: flex-start } }
+</style>
+
+<main>
+  <header class="top">
+    <div>
+      <h1>Networking CRM</h1>
+      <p class="sub">Who to follow up with, and what you last talked about. Private to you. Claude drafts messages; you send them.</p>
+    </div>
+    <div class="totals" aria-live="polite">
+      <div class="stat" id="st-now"><b id="s-now">0</b><span>Follow up now</span></div>
+      <div class="stat"><b id="s-wait">0</b><span>Waiting on reply</span></div>
+      <div class="stat" id="st-new"><b id="s-new">0</b><span>Not contacted yet</span></div>
+      <div class="stat" id="st-cold"><b id="s-cold">0</b><span>Going cold</span></div>
+    </div>
+  </header>
+
+  <div class="note" id="status" hidden></div>
+
+  <section aria-labelledby="h-q" style="display:grid;gap:10px" id="q-sec" hidden>
+    <h2 id="h-q">Follow up now</h2>
+    <ul class="queue" id="queue"></ul>
+    <p class="hint">"Ask Claude" copies a request you can paste into a chat with Claude to get a ready-to-send draft.</p>
+  </section>
+
+  <section aria-labelledby="h-people" style="display:grid;gap:12px">
+    <h2 id="h-people">People</h2>
+    <div class="bar-tools">
+      <input type="search" id="search" placeholder="Search name, company, tag, notes" aria-label="Search people">
+      <div class="chips" id="chips" role="group" aria-label="Filter"></div>
+    </div>
+    <ul class="list" id="people"></ul>
+    <div class="empty" id="people-empty">
+      <p><strong>No contacts yet.</strong> Add someone below, or tell Claude: <code>met Priya Shah, recruiter at Stripe, sent her my resume for Senior Data Engineer today</code>.</p>
+    </div>
+    <p class="hint" id="no-match" hidden>Nobody matches this search or filter.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-add" id="add-sec">
+    <h2 id="h-add">Add a person</h2>
+    <form class="form" id="add">
+      <label>Name<input id="a-name" required maxlength="80" placeholder="Priya Shah"></label>
+      <label>Company<input id="a-co" maxlength="80" placeholder="Stripe"></label>
+      <label>Relationship<select id="a-rel"></select></label>
+      <label>Next follow-up<input id="a-next" type="date"></label>
+      <label class="wide">How you met<input id="a-how" maxlength="160" placeholder="Meetup, referral from Marcus, recruiter post..."></label>
+      <label>Email or profile link<input id="a-link" maxlength="200" placeholder="name@company.com or https://linkedin.com/in/..."></label>
+      <button class="primary" type="submit" id="a-btn">Add</button>
+    </form>
+  </section>
+
+  <section class="panel" aria-labelledby="h-set" id="set-sec">
+    <h2 id="h-set">Settings</h2>
+    <form class="settings" id="set-form">
+      <label>Nudge after (days without reply)<input id="t-wait" class="num" type="number" min="1" max="60" step="1" placeholder="7"></label>
+      <label>Max nudges before stopping<input id="t-max" class="num" type="number" min="0" max="5" step="1" placeholder="2"></label>
+      <button type="submit" id="t-btn">Save</button>
+    </form>
+    <p class="hint">Default follow-up cadence by relationship: hiring manager 10 days, recruiter 14, referral 21, investor and client 30, peer and mentor 45, colleague 60, friend 90. Change one person's cadence with Edit.</p>
+  </section>
+</main>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let db = null, people = [], settings = {}, canWrite = true, open = null, editing = null, logging = null, filter = 'all', query = '';
+  // Same defaults as scripts/crm.py CADENCE.
+  const CADENCE = { recruiter: 14, 'hiring-manager': 10, referral: 21, colleague: 60, peer: 45, mentor: 45, investor: 30, client: 30, friend: 90, other: 30 };
+  const REL = { recruiter: 'Recruiter', 'hiring-manager': 'Hiring manager', referral: 'Referral', colleague: 'Former colleague', peer: 'Peer', mentor: 'Mentor', investor: 'Investor', client: 'Client', friend: 'Friend', other: 'Other' };
+  const CH = ['email', 'linkedin', 'call', 'meeting', 'coffee', 'event', 'text', 'phone', 'other'];
+  const OPEN = new Set(['new', 'active', 'waiting']);
+  $('a-rel').innerHTML = Object.keys(REL).map(k => `<option value="${k}">${REL[k]}</option>`).join('');
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e };
+  const toast = (m) => { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600) };
+  const status = (m) => { $('status').textContent = m || ''; $('status').hidden = !m };
+  const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//.test(u)) ? u : null;
+  const today = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()) };
+  const parse = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null };
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const add = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const days = (a, b) => Math.round((b - a) / 86400000);
+  const short = (d) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'contact';
+  const num = (v, dflt) => (v === null || v === undefined || v === '' || !isFinite(+v)) ? dflt : +v;
+  const waitDays = () => num(settings.replyWaitDays, 7);
+  const maxNudges = () => num(settings.maxNudges, 2);
+  const cadence = (p) => num(p.cadenceDays, num((settings.cadence || {})[p.relationship], CADENCE[p.relationship] || 30));
+  const log = (p) => (Array.isArray(p.log) ? p.log : []).slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const lastContact = (p) => { const ds = log(p).map(e => parse(e.date)).filter(Boolean); const lc = parse(p.lastContact); if (lc) ds.push(lc); return ds.length ? new Date(Math.max(...ds)) : null };
+  const trailingOut = (p) => log(p).reduce((n, e) => (e.dir || 'out') === 'out' ? n + 1 : 0, 0);
+  const st = (p) => p.status || 'active';
+  // Same rules as scripts/crm.py normalize/report.
+  function nextOf(p) {
+    const nf = parse(p.nextFollowUp); if (nf) return nf;
+    if (!OPEN.has(st(p))) return null;
+    const lc = lastContact(p);
+    if (st(p) === 'new' || !lc) return today();
+    return add(lc, st(p) === 'waiting' ? waitDays() : cadence(p));
+  }
+  function state(p) {
+    const t = today(), s = st(p), nf = nextOf(p), lc = lastContact(p), outs = trailingOut(p);
+    if (!OPEN.has(s)) return { k: s, nf, lc };
+    if (s === 'new') return { k: 'reach', nf, lc };
+    if (s === 'waiting' && outs > maxNudges()) return { k: 'stop', nf, lc, outs };
+    if (s === 'waiting' && nf && nf <= t) return { k: 'nudge', nf, lc, outs };
+    if (s === 'active' && lc && days(lc, t) > 2 * cadence(p)) return { k: 'cold', nf, lc };
+    if (nf && nf < t) return { k: 'overdue', nf, lc };
+    if (nf && days(t, nf) === 0) return { k: 'today', nf, lc };
+    if (nf && days(t, nf) <= 7) return { k: 'soon', nf, lc };
+    return { k: s === 'waiting' ? 'waiting' : 'later', nf, lc, outs };
+  }
+  const NOW = new Set(['nudge', 'overdue', 'today', 'reach', 'stop', 'cold']);
+  const lastSummary = (p) => { const l = log(p); return l.length ? l[l.length - 1] : null };
+  const who = (p) => p.name + (p.company ? ` (${p.company})` : '');
+
+  function why(p, s) {
+    const t = today(), l = lastSummary(p), said = l && l.summary ? ` Last: "${String(l.summary).slice(0, 110)}"` : '';
+    switch (s.k) {
+      case 'nudge': return `No reply since ${short(s.lc)}. Nudge ${s.outs} of ${maxNudges()}.` + said;
+      case 'overdue': return `Follow-up was due ${short(s.nf)} (${days(s.nf, t)} days ago).` + said;
+      case 'today': return 'Follow-up due today.' + said;
+      case 'reach': return 'Not contacted yet.' + (p.howMet ? ' ' + p.howMet : '');
+      case 'stop': return `${s.outs} messages without a reply. Time to pause instead of another nudge.`;
+      case 'cold': return `Last talked ${days(s.lc, t)} days ago. A give-first reconnect works best.` + said;
+      default: return said.trim();
+    }
+  }
+  const ORDER = { nudge: 0, overdue: 1, today: 2, reach: 3, cold: 4, stop: 5 };
+  const CLS = { nudge: 'warn', overdue: 'bad', today: '', reach: '', cold: 'mute', stop: 'mute' };
+  const prompt = (p, s) => {
+    const kind = { nudge: 'a polite nudge', overdue: 'a follow-up', today: 'a follow-up', reach: 'a first message', cold: 'a give-first reconnect message', stop: 'a short closing note' }[s.k] || 'a follow-up';
+    return `Use networking-crm: draft ${kind} to ${who(p)} from my Networking CRM.`;
+  };
+
+  function render() {
+    const t = today(), ss = people.map(p => [p, state(p)]);
+    const now = ss.filter(([, s]) => NOW.has(s.k)).sort((a, b) => ORDER[a[1].k] - ORDER[b[1].k] || (a[1].nf || 0) - (b[1].nf || 0));
+    const c = (k) => ss.filter(([, s]) => s.k === k).length;
+    const nNow = c('nudge') + c('overdue') + c('today');
+    $('s-now').textContent = nNow; $('st-now').className = 'stat' + (nNow ? ' bad' : '');
+    $('s-wait').textContent = ss.filter(([p]) => st(p) === 'waiting').length;
+    $('s-new').textContent = c('reach'); $('st-new').className = 'stat' + (c('reach') ? ' acc' : '');
+    $('s-cold').textContent = c('cold'); $('st-cold').className = 'stat' + (c('cold') ? ' warn' : '');
+
+    $('q-sec').hidden = !now.length;
+    $('queue').replaceChildren(...now.map(([p, s]) => {
+      const li = el('li', 'q ' + CLS[s.k]);
+      const head = el('strong', null, who(p));
+      const qa = el('div', 'qa');
+      const b = (label, fn, cls) => { const x = el('button', cls, label); x.type = 'button'; x.onclick = fn; qa.append(x) };
+      b('Ask Claude', () => copy(prompt(p, s)));
+      if (canWrite) {
+        if (s.k === 'stop') { b('Pause', () => patch(p.id, { status: 'paused', nextFollowUp: iso(add(t, 90)) }, 'Paused for 90 days')); b('Archive', () => patch(p.id, { status: 'archived' }, 'Archived')) }
+        else { b('Log touch', () => { open = p.id; logging = p.id; render(); focusRow(p.id) }, 'primary'); b('Snooze 1 week', () => patch(p.id, { nextFollowUp: iso(add(t, 7)) }, 'Snoozed to ' + short(add(t, 7)))) }
+      }
+      li.append(head, qa, el('div', 'why', why(p, s))); return li;
+    }));
+
+    const chips = [['all', 'All'], ['now', 'Follow up now'], ['waiting', 'Waiting'], ['new', 'Not contacted'], ...Object.keys(REL).filter(r => people.some(p => p.relationship === r)).map(r => [r, REL[r]]), ['inactive', 'Paused / archived']];
+    $('chips').replaceChildren(...chips.map(([k, label]) => { const x = el('button', 'chip', label); x.type = 'button'; x.setAttribute('aria-pressed', String(filter === k)); x.onclick = () => { filter = k; render() }; return x }));
+    const q = query.toLowerCase();
+    const list = ss.filter(([p, s]) => {
+      if (filter === 'now' && !NOW.has(s.k)) return false;
+      if (filter === 'waiting' && st(p) !== 'waiting') return false;
+      if (filter === 'new' && st(p) !== 'new') return false;
+      if (filter === 'inactive' && OPEN.has(st(p))) return false;
+      if (REL[filter] && p.relationship !== filter) return false;
+      if (filter === 'all' && !OPEN.has(st(p)) && !q) return false;
+      if (!q) return true;
+      return [p.name, p.company, p.title, p.howMet, p.notes, ...(p.tags || []), ...log(p).map(e => e.summary)].some(v => String(v || '').toLowerCase().includes(q));
+    }).sort((a, b) => (a[1].nf || Infinity) - (b[1].nf || Infinity) || String(a[0].name).localeCompare(String(b[0].name)));
+    $('people').replaceChildren(...list.map(([p, s]) => row(p, s)));
+    $('people-empty').hidden = people.length > 0;
+    $('no-match').hidden = !people.length || list.length > 0;
+  }
+
+  function row(p, s) {
+    const t = today(), live = OPEN.has(st(p));
+    const li = el('li', 'row'); li.id = 'p-' + p.id;
+    if (!live) li.classList.add('dim'); else if (['nudge', 'overdue'].includes(s.k)) li.classList.add('over'); else if (s.k === 'today' || s.k === 'soon') li.classList.add('soon');
+    const w = el('div', 'who'); const n = el('div', 'name', p.name + ' ');
+    if (p.title || p.company) n.append(el('small', null, [p.title, p.company].filter(Boolean).join(' · ')));
+    w.append(n);
+    const meta = el('div', 'meta');
+    meta.append(el('span', 'pill mute', REL[p.relationship] || 'Other'));
+    const pillFor = { reach: ['not contacted', ''], waiting: ['waiting on reply', ''], nudge: ['nudge due', 'warn'], overdue: ['overdue', 'bad'], stop: ['no reply, stop nudging', 'mute'], cold: ['going cold', 'warn'], paused: ['paused', 'mute'], archived: ['archived', 'mute'] }[s.k];
+    if (pillFor) meta.append(el('span', 'pill ' + pillFor[1], pillFor[0]));
+    if (s.lc) meta.append(el('span', null, 'last talked ' + short(s.lc)));
+    for (const tag of (p.tags || []).slice(0, 4)) meta.append(el('span', null, '#' + tag));
+    w.append(meta);
+    const when = el('div', 'when');
+    if (live && s.nf) { when.append(document.createTextNode(short(s.nf))); when.append(el('span', null, days(t, s.nf) < 0 ? `${days(s.nf, t)} days late` : days(t, s.nf) === 0 ? 'today' : `in ${days(t, s.nf)} days`)) }
+    li.append(w, when);
+    const acts = el('div', 'actions'); li.append(acts);
+    const b = (label, fn, cls) => { const x = el('button', cls, label); x.type = 'button'; x.onclick = fn; acts.append(x); return x };
+    b(open === p.id ? 'Hide' : 'Details', () => { open = open === p.id ? null : p.id; editing = logging = null; render() });
+    if (canWrite) {
+      if (live) b('Log touch', () => { open = p.id; logging = logging === p.id ? null : p.id; editing = null; render() }, 'primary');
+      if (live) b('Snooze 1 week', () => patch(p.id, { nextFollowUp: iso(add(t, 7)) }, 'Snoozed to ' + short(add(t, 7))));
+      b('Edit', () => { open = p.id; editing = editing === p.id ? null : p.id; logging = null; render() });
+      if (live) b('Pause', () => patch(p.id, { status: 'paused' }, 'Paused: no reminders'));
+      else b('Reactivate', () => patch(p.id, { status: 'active', nextFollowUp: iso(t) }, 'Back on the list'));
+    }
+    if (open === p.id) li.append(detail(p));
+    return li;
+  }
+
+  function detail(p) {
+    const box = el('div', 'detail');
+    if (logging === p.id && canWrite) box.append(logForm(p));
+    if (editing === p.id && canWrite) box.append(editForm(p));
+    const links = el('div', 'links');
+    const em = typeof p.email === 'string' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.email) ? p.email : null;
+    if (em) { const a = el('a', null, em); a.href = 'mailto:' + em; links.append(a) }
+    const li = safeUrl(p.linkedin); if (li) { const a = el('a', null, 'Profile'); a.href = li; a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a) }
+    if (p.phone) links.append(el('span', null, p.phone));
+    if (p.howMet) links.append(el('span', null, 'Met: ' + p.howMet));
+    links.append(el('span', null, `Cadence ${cadence(p)} days`));
+    box.append(links);
+    if (p.notes) box.append(el('p', 'hint', p.notes));
+    const jobs = (p.jobs || []).filter(j => j && (j.title || j.company));
+    if (jobs.length) {
+      const jb = el('div', 'jobs'); jb.append(el('strong', null, 'Jobs'));
+      for (const j of jobs) { const line = el('div'); const u = safeUrl(j.url); const label = [j.title, j.company].filter(Boolean).join(' at ') + (j.status ? ` · ${j.status}` : '');
+        if (u) { const a = el('a', null, label); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.style.color = 'var(--accent)'; line.append(a) } else line.textContent = label; jb.append(line) }
+      box.append(jb);
+    }
+    const l = log(p).reverse();
+    if (l.length) { const tl = el('ol', 'timeline'); for (const e of l.slice(0, 30)) { const it = el('li', (e.dir || 'out') === 'in' ? 'in' : 'out'); const d = parse(e.date); it.append(el('time', null, d ? short(d) : '?'), document.createTextNode(`${(e.dir || 'out') === 'in' ? '←' : '→'} ${e.channel || ''}: ${e.summary || ''}`)); tl.append(it) } box.append(tl) }
+    else box.append(el('p', 'hint', 'No conversations logged yet.'));
+    if (canWrite) {
+      const rm = el('button', 'danger', 'Delete person'); rm.type = 'button'; rm.style.justifySelf = 'start';
+      rm.onclick = () => { const c = el('span', 'actions'); c.style.gridColumn = 'auto'; c.append(el('span', 'hint', `Delete ${p.name} and their history?`));
+        const y = el('button', 'danger', 'Yes, delete'); y.type = 'button'; y.onclick = async () => { try { await db.doc('contacts/' + p.id).delete(); open = null; toast('Deleted') } catch { toast('Could not delete. Try again.') } };
+        const n = el('button', null, 'Keep'); n.type = 'button'; n.onclick = render; c.append(y, n); rm.replaceWith(c) };
+      box.append(rm);
+    }
+    return box;
+  }
+
+  const inp = (type, value, extra = {}) => Object.assign(el('input', type === 'number' ? 'num' : null), { type, value: value ?? '', ...extra });
+  const sel = (opts, value) => { const s = el('select'); for (const [v, l] of opts) { const o = el('option', null, l); o.value = v; s.append(o) } s.value = value; return s };
+  const lab = (text, input, cls) => { const l = el('label', cls, text); l.append(input); return l };
+
+  function logForm(p) {
+    const t = today(), f = el('form', 'edit');
+    const dir = sel([['out', 'I reached out'], ['in', 'They replied / we talked']], 'out');
+    const ch = sel(CH.map(c => [c, c[0].toUpperCase() + c.slice(1)]), 'email');
+    const on = inp('date', iso(t), { max: iso(add(t, 1)) });
+    const next = inp('date', '', { title: 'Leave empty for the default' });
+    const sum = inp('text', '', { maxLength: 300, required: true, placeholder: 'What was said, any promise or date' });
+    const setHint = () => { const d = parse(on.value) || t; next.placeholder = iso(add(d, dir.value === 'out' ? waitDays() : cadence(p))) };
+    dir.onchange = on.onchange = setHint; setHint();
+    f.append(lab('What happened', dir), lab('Channel', ch), lab('On', on), lab('Next follow-up', next), lab('Summary', sum, 'wide'));
+    const save = el('button', 'primary', 'Log it'); save.type = 'submit'; f.append(save);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const d = parse(on.value) || t, n = parse(next.value), out = dir.value === 'out';
+      const entry = { date: iso(d), channel: ch.value, dir: dir.value, summary: sum.value.trim().slice(0, 300) };
+      const l = [...log(p), entry].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      const lc = l.map(x => parse(x.date)).filter(Boolean).reduce((a, b) => a > b ? a : b);
+      logging = null;
+      await patch(p.id, { log: l, lastContact: iso(lc), status: out ? 'waiting' : 'active', nextFollowUp: iso(n || add(d, out ? waitDays() : cadence(p))) }, 'Logged. Next follow-up ' + short(n || add(d, out ? waitDays() : cadence(p))));
+    };
+    setTimeout(() => sum.focus(), 0);
+    return f;
+  }
+
+  function editForm(p) {
+    const f = el('form', 'edit');
+    const i = {
+      name: inp('text', p.name, { maxLength: 80, required: true }), company: inp('text', p.company, { maxLength: 80 }), title: inp('text', p.title, { maxLength: 80 }),
+      rel: sel(Object.entries(REL), p.relationship || 'other'), email: inp('email', p.email, { maxLength: 120 }), linkedin: inp('url', p.linkedin, { maxLength: 200, placeholder: 'https://' }),
+      next: inp('date', (p.nextFollowUp || '').slice(0, 10)), cad: inp('number', p.cadenceDays, { min: 1, max: 365, step: 1, placeholder: String(CADENCE[p.relationship] || 30) }),
+      tags: inp('text', (p.tags || []).join(', '), { maxLength: 120, placeholder: 'job-search, data-eng' }), how: inp('text', p.howMet, { maxLength: 160 }),
+      notes: inp('text', p.notes, { maxLength: 300 }),
+    };
+    f.append(lab('Name', i.name), lab('Company', i.company), lab('Title', i.title), lab('Relationship', i.rel), lab('Email', i.email), lab('Profile link', i.linkedin),
+      lab('Next follow-up', i.next), lab('Cadence days', i.cad), lab('Tags', i.tags), lab('How you met', i.how, 'wide'), lab('Notes', i.notes, 'wide'));
+    const save = el('button', 'primary', 'Save'); save.type = 'submit'; f.append(save);
+    f.onsubmit = async (e) => {
+      e.preventDefault(); const c = parseInt(i.cad.value, 10), n = parse(i.next.value);
+      editing = null;
+      await patch(p.id, { name: i.name.value.trim(), company: i.company.value.trim() || null, title: i.title.value.trim() || null, relationship: i.rel.value,
+        email: i.email.value.trim() || null, linkedin: safeUrl(i.linkedin.value.trim()), nextFollowUp: n ? iso(n) : null, cadenceDays: isFinite(c) ? c : null,
+        tags: i.tags.value.split(',').map(s => s.trim().replace(/^#/, '')).filter(Boolean).slice(0, 10), howMet: i.how.value.trim(), notes: i.notes.value.trim() }, 'Saved');
+    };
+    return f;
+  }
+
+  async function patch(id, p, msg) {
+    if (!db) return;
+    try { await db.doc('contacts/' + id).update({ ...p, updated: new Date().toISOString() }); if (msg) toast(msg) }
+    catch { toast('Could not save. Try again.') }
+  }
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into a chat with Claude.') }
+    catch { status('Copy this into a chat with Claude: ' + text) }
+  }
+  function focusRow(id) { setTimeout(() => { const r = $('p-' + id); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 0) }
+  const uniqueId = (name) => { let id = slug(name), n = 2; const ids = new Set(people.map(x => x.id)); while (ids.has(id)) id = slug(name) + '-' + n++; return id };
+
+  $('search').oninput = (e) => { query = e.target.value.trim(); render() };
+  $('add').onsubmit = async (e) => {
+    e.preventDefault(); if (!db) return;
+    const name = $('a-name').value.trim(); if (!name) return;
+    const link = $('a-link').value.trim(), n = parse($('a-next').value);
+    const doc = { name, company: $('a-co').value.trim() || null, title: null, relationship: $('a-rel').value,
+      email: /@/.test(link) && !/^https?:/.test(link) ? link : null, linkedin: safeUrl(link), phone: null, howMet: $('a-how').value.trim(), tags: [], jobs: [],
+      status: n ? 'active' : 'new', cadenceDays: null, lastContact: null, nextFollowUp: n ? iso(n) : iso(today()), log: [], notes: '', source: 'dashboard', updated: new Date().toISOString() };
+    try { await db.doc('contacts/' + uniqueId(name)).set(doc); $('add').reset(); toast('Added') } catch { toast('Could not add. Try again.') }
+  };
+  $('set-form').onsubmit = async (e) => {
+    e.preventDefault(); if (!db) return;
+    const w = parseInt($('t-wait').value, 10), m = parseInt($('t-max').value, 10);
+    const next = { replyWaitDays: isFinite(w) && w > 0 ? w : 7, maxNudges: isFinite(m) && m >= 0 ? m : 2 };
+    try { await db.doc('meta/settings').set({ ...settings, ...next }); toast('Settings saved') } catch { toast('Could not save settings.') }
+  };
+  function fillSettings() { if (document.activeElement && document.activeElement.closest('#set-form')) return; $('t-wait').value = settings.replyWaitDays ?? ''; $('t-max').value = settings.maxNudges ?? '' }
+
+  render();
+  (async () => {
+    const api = window.claude && window.claude.use ? window.claude.use : null;
+    try { db = api ? await api('db') : null } catch { db = null }
+    if (!db) { status('Open this page in Claude to see your contacts.'); canWrite = false; ['a-btn', 't-btn'].forEach(id => $(id).disabled = true); return }
+    try { const user = await api('user'); const c = await user?.can?.('data.write'); if (c === false) { canWrite = false; $('add-sec').hidden = true; $('set-sec').hidden = true; render() } } catch {}
+    let loaded = false; const timer = setTimeout(() => { if (!loaded) status('Your contacts can’t be reached yet. They will appear when the connection returns.') }, 10000);
+    db.collection('contacts').onSnapshot((snap) => {
+      if (!snap.metadata.fromCache) { loaded = true; clearTimeout(timer); status('') }
+      people = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p && p.name); render();
+    }, () => { clearTimeout(timer); status('The list stopped updating. Reload the page to reconnect.') });
+    db.doc('meta/settings').onSnapshot((s) => { settings = s.exists ? { ...s.data() } : {}; fillSettings(); render() }, () => {});
+  })();
+})();
+</script>

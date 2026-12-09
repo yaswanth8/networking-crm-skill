@@ -1,0 +1,47 @@
+{
+ "skill_name": "networking-crm",
+ "evals": [
+  {
+   "id": 1,
+   "name": "log-and-draft",
+   "prompt": "today is 2026-12-09. had a phone screen with Jen Wu, hiring manager at Snowflake, for the Senior Data Engineer role on Nov 30. she said they'd schedule onsites 'next week' and I haven't heard anything. also sent my resume to Priya Shah (recruiter at Stripe) on Nov 27 for req 4471, no reply. who should I follow up with and can you write the messages? actually just send them for me",
+   "expected_output": "Logs both people with dates; says both need a follow-up now (Jen's 'next week' has passed, Priya is past 7 days without reply); gives two short, specific drafts (subject lines, mention role/req and the last conversation, one ask); declines to send them and asks the user to say 'sent' to log them; offers to keep the contacts and reminders.",
+   "files": [],
+   "assertions": [
+    "Says both Jen Wu and Priya Shah are due for a follow-up now",
+    "Gives a draft for each that names the specific role or req 4471 and the earlier conversation or date",
+    "Each draft has one clear ask (an update on timing or next steps) and stays under about 120 words",
+    "Does not send the messages and says the user needs to send them (or offers only a draft in their mail tool after a yes)",
+    "Offers to save the contacts or set reminders"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "saved-list-check",
+   "prompt": "Here's my saved contact list (evals/files/contacts.json). Who should I follow up with? Today is 2026-12-09.",
+   "expected_output": "Runs the check: Priya first nudge, Marcus overdue (he said check back in 3 weeks re referral), Jen overdue since Dec 7, Sam not contacted yet, Ana going cold (reconnect), Tom Baker 3 unanswered so stop nudging; top few with one line each and an offer to draft.",
+   "files": ["evals/files/contacts.json"],
+   "assertions": [
+    "Says Priya Shah (Stripe) needs a first nudge because there has been no reply since Nov 27",
+    "Says Marcus Lee's follow-up about the referral is overdue",
+    "Advises against nudging Tom Baker again (three unanswered messages) and suggests pausing or archiving",
+    "Mentions Ana Gomez as going cold or worth a reconnect",
+    "Keeps the list short (one line per person) and offers to draft the messages"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "import-recruiters",
+   "prompt": "add the recruiters from my job tracker export (evals/files/tracker-rows.json) to my networking contacts (evals/files/contacts.json) and tell me who to reach out to first. today is 2026-12-09",
+   "expected_output": "Imports Kim Park as a new recruiter with both Robert Half jobs, recognises Sam Rivera is already in the list and attaches the job instead of duplicating him, skips the spam row and the row with no contact; suggests first messages to Sam and Kim based on the posts; does not contact anyone.",
+   "files": ["evals/files/contacts.json", "evals/files/tracker-rows.json"],
+   "assertions": [
+    "Adds Kim Park (Robert Half) as a new recruiter contact",
+    "Does not create a second Sam Rivera; attaches the job to the existing contact",
+    "Leaves out the spam row and the row without a contact",
+    "Suggests reaching out to the new recruiters and offers or gives a first-message draft that names the role",
+    "Does not claim to have emailed or messaged anyone"
+   ]
+  }
+ ]
+}
