@@ -314,6 +314,14 @@ label { display: grid; gap: 4px; font-size: 0.72rem; color: var(--muted); text-t
     links.append(el('span', null, `Cadence ${cadence(p)} days`));
     box.append(links);
     if (p.notes) box.append(el('p', 'hint', p.notes));
+    const owe = (p.owe || []).filter(o => o && !o.done);
+    if (owe.length) {
+      const ob = el('div', 'jobs'); ob.append(el('strong', null, 'You owe'));
+      for (const o of owe) { const line = el('div', null, o.what + (o.by ? ` · by ${o.by}` : ''));
+        if (canWrite) { const b = el('button', 'link', 'Done'); b.type = 'button'; b.onclick = () => patch(p.id, { owe: (p.owe || []).map(x => x === o ? { ...x, done: true } : x) }, 'Marked done'); line.append(' ', b) }
+        ob.append(line) }
+      box.append(ob);
+    }
     const jobs = (p.jobs || []).filter(j => j && (j.title || j.company));
     if (jobs.length) {
       const jb = el('div', 'jobs'); jb.append(el('strong', null, 'Jobs'));

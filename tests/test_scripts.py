@@ -182,5 +182,36 @@ class UpdateCheck(unittest.TestCase):
         self.assertEqual(js, crm.CADENCE)
 
 
+
+class NewInV11(unittest.TestCase):
+    def test_owe_list_and_done(self):
+        f = write([{"id": "a", "name": "Ana", "company": "Stripe", "relationship": "mentor", "status": "active", "log": [inn("2026-12-01")]}])
+        c = json.loads(run(f, "--log", "a", "--summary", "coffee, she offered an intro", "--dir", "in", "--on", "2026-12-08",
+                           "--owe", "send portfolio link", "--owe-by", "2026-12-10", "--today", "2026-12-09", "--write"))
+        self.assertEqual((c["owe"][0]["what"], c["nextFollowUp"]), ("send portfolio link", "2026-12-10"))
+        r = json.loads(run(f, "--today", "2026-12-11"))
+        self.assertEqual((r["owe"][0]["late"], r["counts"]["owe"]), (True, 1))
+        self.assertIn("**You owe**", run(f, "--today", "2026-12-11", "--md"))
+        run(f, "--done", "a", "--write")
+        self.assertEqual(json.loads(run(f, "--today", "2026-12-11"))["owe"], [])
+
+    def test_who_at_ranks_people_at_company(self):
+        f = write([{"id": "r", "name": "Rec", "company": "Other", "relationship": "recruiter",
+                    "jobs": [{"company": "Stripe", "title": "DE"}], "log": [out("2026-12-01")]},
+                   {"id": "m", "name": "Mo", "company": "Stripe, Inc.", "relationship": "colleague", "log": [inn("2026-11-20"), inn("2026-12-01")]},
+                   {"id": "x", "name": "X", "company": "Datadog", "log": []}])
+        r = json.loads(run(f, "--who-at", "stripe", "--today", "2026-12-09"))
+        self.assertEqual([(x["id"], x["via"]) for x in r], [("m", "works there"), ("r", "job there")])
+
+    def test_brief(self):
+        f = write([{"id": "p", "name": "Priya Shah", "company": "Stripe", "title": "Recruiter", "relationship": "recruiter",
+                    "howMet": "LinkedIn post", "log": [out("2026-11-20", "sent resume"), inn("2026-11-25", "she will send onsite dates")],
+                    "owe": [{"what": "send references", "done": False}], "jobs": [{"company": "Stripe", "title": "Senior DE", "status": "Applied"}]}])
+        b = run(f, "--brief", "p", "--today", "2026-12-09")
+        for part in ("**Priya Shah**, Recruiter, Stripe", "Met: LinkedIn post", "They said: she will send onsite dates",
+                     "You owe: send references", "Senior DE at Stripe"):
+            self.assertIn(part, b)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (2026-12-10)
+- **You owe**: `--log ... --owe "send portfolio" --owe-by DATE` tracks promises the user made; they lead the report until `--done ID`, pull the follow-up date forward, and show on the dashboard with a Done button.
+- **Call prep brief**: `crm.py --brief ID` gives a one-screen brief: who, how you met, last touches, their promises, what you owe, jobs, relationship strength.
+- **Who do I know at a company**: `crm.py --who-at COMPANY` ranks contacts at a company (works there, then job ties) by relationship strength for referral asks.
+- SKILL.md tightened; 3 new tests, 2 new evals.
+
 ## 1.0.0 (2026-12-09)
 - `/networking-crm` with a person, a pasted email thread or notes from a chat: logs who they are, what was said and when to follow up next.
 - Follow-up rules: nudge after 7 days without a reply, at most 2 nudges then stop, a cadence per relationship (hiring manager 10 days, recruiter 14, referral 21, mentor 45, friend 90...), "going cold" when it's been twice that long.

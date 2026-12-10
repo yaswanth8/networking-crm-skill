@@ -1,6 +1,6 @@
 # Networking CRM: a Claude skill
 
-Version 1.0.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/networking-crm-skill/raw/main/dist/networking-crm.zip)
+Version 1.1.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/networking-crm-skill/raw/main/dist/networking-crm.zip)
 
 A private personal CRM that lives in your Claude chats. Tell Claude who you met, paste an email thread or your notes from a coffee chat, and it remembers what was said, works out when to follow up, and writes the follow-up for you to send. Built for job seekers and anyone keeping a professional network warm, and it pairs with the [us-job-search-automation](https://github.com/yaswanth8/job-search-skills) skill by importing the recruiters your job tracker found.
 
@@ -32,6 +32,9 @@ Want drafts for these?
 - **Who to follow up with, today.** Waiting on a reply for a week? It's time for a nudge. A hiring manager said "next week" and next week passed? Overdue. Someone went quiet after three messages? It tells you to stop, so you never pester.
 - **Drafts that sound like you.** Short, specific follow-ups, nudges, thank-you notes, referral asks and reconnect messages that mention the role, the req and what was last said, with one easy ask. You copy and send; Claude never sends anything.
 - **A rhythm for every relationship.** Hiring managers every 10 days, recruiters 14, referrals 21, mentors 45, friends 90. A date someone actually named always wins, and you can change any default.
+- **Promises you made.** "I'll send my portfolio by Friday" is tracked under **You owe** until you tick it off, and the next follow-up moves up to match.
+- **Call prep in one screen.** Before a call: who they are, how you met, the last few touches, what they promised, what you owe and the jobs in play.
+- **Who do I know at Stripe?** Lists your contacts at a company, strongest relationship first, and drafts the referral ask.
 - **Job-search pairing.** Recruiters saved by the job-search tracker come in with their jobs attached, without duplicates.
 - **A private dashboard.** On plans with artifacts, everything lives on a **Networking CRM** dashboard: a follow-up queue, search and filters, a timeline per person, Log touch, Snooze and Pause, plus an "Ask Claude" button that copies a draft request.
 - **Reminders on any plan.** A `.ics` calendar file with every follow-up date, or weekday morning checks where Claude can schedule tasks.
