@@ -283,6 +283,14 @@ label { display: grid; gap: 4px; font-size: 0.72rem; color: var(--muted); text-t
     if (pillFor) meta.append(el('span', 'pill ' + pillFor[1], pillFor[0]));
     if (s.lc) meta.append(el('span', null, 'last talked ' + short(s.lc)));
     for (const tag of (p.tags || []).slice(0, 4)) meta.append(el('span', null, '#' + tag));
+    // Occasions (birthday, work anniversary...) in the next 30 days: same yearly rule as crm.py next_occasion
+    for (const o of (p.occasions || [])) {
+      const m = /^(?:(\d{4})-)?(\d{2})-(\d{2})/.exec(String(o?.date || '')); if (!m) continue;
+      let dt = new Date(m[1] && o.yearly === false ? +m[1] : t.getFullYear(), m[2] - 1, +m[3]);
+      if (dt < t && !(m[1] && o.yearly === false)) dt = new Date(t.getFullYear() + 1, m[2] - 1, +m[3]);
+      const dd = days(t, dt); if (dd < 0 || dd > 30) continue;
+      meta.append(el('span', 'pill' + (dd <= 7 ? ' warn' : ''), `${o.what || 'occasion'} ${dd === 0 ? 'today' : short(dt)}${o.gift ? ' · gift' : ''}`));
+    }
     w.append(meta);
     const when = el('div', 'when');
     if (live && s.nf) { when.append(document.createTextNode(short(s.nf))); when.append(el('span', null, days(t, s.nf) < 0 ? `${days(s.nf, t)} days late` : days(t, s.nf) === 0 ? 'today' : `in ${days(t, s.nf)} days`)) }

@@ -12,6 +12,10 @@ Every message is something the user sends under their own name, so it should sou
 6. **Subject lines** (email): reuse the thread's subject (reply in thread) for nudges. New thread: role + name, e.g. "Senior Data Engineer: Yaswanth K".
 7. **No invented facts.** Don't claim a mutual friend, an article, or a skill that isn't in the log or the user's profile.
 
+## The drafter
+
+`crm.py contacts.json --draft <id> --md` writes a first draft from the contact's log and state: `--kind auto` picks intro (never contacted), nudge (first or second, by unanswered count), thank-you (an interview in the last day), owe (a promise is open: deliver it), occasion (one within a week), reconnect (going cold) or check-in. Force one with `--kind`. `--channel linkedin` drops the subject and signature and warns over 300 characters. It fills names, dates, the role and the last thing said, leaves `[brackets]` for what only the user knows, and gives a `mailto:` link that opens their mail app with the draft (nothing is sent). Always fill or remove every bracket and adjust the tone before showing it; the script's output is a skeleton, the templates below are the standard.
+
 ## Templates
 
 **Follow-up after applying or sending a resume** (to a recruiter, ~5 to 7 days later)

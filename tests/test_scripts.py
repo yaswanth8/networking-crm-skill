@@ -213,5 +213,39 @@ class NewInV11(unittest.TestCase):
             self.assertIn(part, b)
 
 
+class NewInV12(unittest.TestCase):
+    def test_occasions_yearly_gift_order_by(self):
+        c = [{"id": "priya", "name": "Priya", "status": "active", "log": [inn("2026-11-01")],
+              "occasions": [{"what": "birthday", "date": "01-02", "gift": True, "budget": 50,
+                             "given": [{"year": 2025, "gift": "book"}]},
+                            {"what": "wedding", "date": "2026-06-01", "yearly": False}]}]
+        rows = json.loads(run(write(c, {"giftLeadDays": 5}), "--occasions", "--today", "2026-12-20"))
+        self.assertEqual([(r["what"], r["date"], r["orderBy"]) for r in rows], [("birthday", "2027-01-02", "2026-12-28")])
+        self.assertEqual(rows[0]["lastGift"], "book")
+        r = report(c, "2026-12-28", {"giftLeadDays": 5})
+        self.assertIn({"id": "priya", "why": "occasion"}, r["remind"])
+        ics = Path(tempfile.mkdtemp()) / "f.ics"
+        run(write(c), "--ics", ics, "--today", "2026-12-20")
+        self.assertIn("RRULE:FREQ=YEARLY", ics.read_text())
+
+    def test_draft_auto_kinds(self):
+        c = [{"id": "a", "name": "Ana Gomez", "email": "ana@example.com", "status": "waiting", "relationship": "recruiter",
+              "jobs": [{"title": "Data Engineer", "company": "Stripe"}], "log": [out("2026-12-01", "Sent resume")]},
+             {"id": "b", "name": "Bo Li", "status": "active", "relationship": "hiring-manager", "log": [inn("2026-12-09", "Onsite interview with the team")]},
+             {"id": "c", "name": "Cy", "status": "waiting", "log": [out("2026-10-01"), out("2026-10-10"), out("2026-10-20")]},
+             {"id": "d", "name": "Di", "status": "new", "company": "Acme", "relationship": "recruiter", "log": []}]
+        f = write(c)
+        a = json.loads(run(f, "--draft", "a", "--today", "2026-12-09"))
+        self.assertEqual((a["kind"], a["subject"]), ("nudge", "Re: Data Engineer"))
+        self.assertTrue(a["mailto"].startswith("mailto:ana%40example.com?subject="))
+        self.assertIn("Dec 1", a["body"])
+        self.assertEqual(json.loads(run(f, "--draft", "b", "--today", "2026-12-09"))["kind"], "thank-you")
+        self.assertEqual(json.loads(run(f, "--draft", "c", "--today", "2026-12-09"))["kind"], "stop")
+        self.assertEqual(json.loads(run(f, "--draft", "d", "--today", "2026-12-09"))["kind"], "intro")
+        li = json.loads(run(f, "--draft", "a", "--channel", "linkedin", "--today", "2026-12-09"))
+        self.assertIsNone(li["subject"])
+        self.assertNotIn("\n", li["body"])
+
+
 if __name__ == "__main__":
     unittest.main()

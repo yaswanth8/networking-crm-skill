@@ -1,11 +1,11 @@
 ---
 name: networking-crm
-description: A private personal CRM for professional contacts. Logs people, conversations, follow-up dates and promises the user made, says who to follow up with today, preps a one-screen brief before a call, finds who the user knows at a company for a referral, drafts short follow-up and thank-you messages for the user to send, and keeps a dashboard plus reminders. Pairs with the us-job-search-automation tracker by importing its recruiter contacts. Use whenever the user mentions meeting, emailing or talking to a recruiter, hiring manager, referral, mentor or contact, asks who to follow up with or who they know at a company, wants to prep for a call, log a conversation, or draft a follow-up, nudge, thank-you or reconnect message, says "add X to my contacts", or wants to keep in touch with their network, even if they never say CRM. Not for sending messages automatically, scraping people's data, or bulk cold outreach.
+description: A private personal CRM for professional contacts. Logs people, conversations, follow-up dates and promises the user made, says who to follow up with today, preps a one-screen brief before a call, finds who the user knows at a company for a referral, drafts follow-up, nudge, thank-you and occasion emails from each contact's history (with a click-to-open mail link), remembers birthdays, work anniversaries and other occasions with gift ideas and order-by dates, and keeps a dashboard plus reminders. Pairs with the us-job-search-automation tracker by importing its recruiter contacts. Use whenever the user mentions meeting, emailing or talking to a recruiter, hiring manager, referral, mentor or contact, asks who to follow up with or who they know at a company, wants to prep for a call, log a conversation, draft a follow-up email, nudge, thank-you or reconnect message, remember a contact's birthday or anniversary, or pick a gift for a contact, says "add X to my contacts", or wants to keep in touch with their network, even if they never say CRM. Not for sending messages automatically, scraping people's data, or bulk cold outreach.
 ---
 
 # Networking CRM
 
-Version: 1.1.0 · Source and updates: https://github.com/yaswanth8/networking-crm-skill
+Version: 1.2.0 · Source and updates: https://github.com/yaswanth8/networking-crm-skill
 
 A short list of the people who matter to the user's career, what was said, what the user promised, and when to reach out next. The job: no warm lead goes quiet because the user forgot.
 
@@ -20,7 +20,8 @@ Rules:
 
 - **Add or log**: "met Priya from Stripe", a pasted thread, "Marcus will refer me, check back in 3 weeks". Section 2.
 - **Who's next**: "who should I follow up with", a scheduled run. Section 5.
-- **Draft**: follow-up, thank-you, reconnect. Section 3.
+- **Draft**: follow-up, nudge, thank-you, reconnect, congrats. Section 3.
+- **Occasions and gifts**: "Priya's birthday is March 14", "what should I get Marcus?", "anything coming up?". Section 6.
 - **Prep**: "I have a call with Priya in an hour", "remind me about Marcus". Section 6.
 - **Who do I know at X**: "anyone at Stripe who could refer me?". Section 6.
 - **Sent / replied / did it**: Section 7.
@@ -45,7 +46,7 @@ Ask only for a missing name or an unpinnable date, at most two questions. Reply 
 
 ## 3. Drafting messages
 
-Read `references/messages.md` before the first draft in a chat. In short: 50-120 words for email, under 300 characters for a LinkedIn note, 2-4 lines for a text; name the last thing said and the role; one easy ask; give before asking when reconnecting; first person, plain words, no "hope this finds you well"; match their earlier tone from the log. At most 2 nudges after the first unanswered message (about a week, then two); then suggest pausing.
+Read `references/messages.md` before the first draft in a chat. With code, start from `python3 scripts/crm.py contacts.json --draft <id> --md` (`--kind auto` picks nudge, thank-you, owe, occasion, reconnect or intro from the log; `--channel linkedin` for a note): fill every `[bracket]` and fix the tone before showing it, and include its mail link. Several due at once: one draft each. In short: 50-120 words for email, under 300 characters for a LinkedIn note, 2-4 lines for a text; name the last thing said and the role; one easy ask; give before asking when reconnecting; first person, plain words, no "hope this finds you well"; match their earlier tone from the log. At most 2 nudges after the first unanswered message (about a week, then two); then suggest pausing.
 
 Give each draft as a copy-ready block (with a subject for email), then: "Say 'sent' when it's out and I'll log it." If the user owes this person something, fold it in ("Here's the portfolio link I promised"). With a mail connector, offer once to put it in drafts; never send.
 
@@ -79,17 +80,20 @@ Priya Shah | Stripe | recruiter | waiting | last 2026-11-27 out: sent resume req
 
 `python3 scripts/crm.py contacts.json --md [--today DATE]` (JSON without `--md` for records to save) sorts everyone into: **You owe** (promises, late ones first), **Nudge** (no reply past `replyWaitDays`), **Overdue**, **Coming up** (7 days), **Not contacted yet**, **Stop nudging** (more than `maxNudges` unanswered: suggest pause, never another nudge), **Going cold** (no contact for 2x cadence: suggest a give-first reconnect), **Possible duplicates** (offer to merge, keep the longer log).
 
-Answer with the top 3-5, most urgent first, one line each with why, then "Want drafts for these?" Scheduled run: include drafts (unsent), push-notify if available; nothing due → one line with the next date.
+It also lists **Occasions** in the next two weeks. Answer with the top 3-5, most urgent first, one line each with why, then "Want drafts for these?" Scheduled run: include drafts (unsent), push-notify if available; nothing due → one line with the next date.
 
 ## 6. Prep and referrals
 
 - **Call prep**: `crm.py contacts.json --brief <id>` gives who they are, how you met, the last six touches, what they promised, what the user owes, jobs in play, and a relationship strength score. Add 2-3 suggested talking points or questions from that history. Keep it to one screen.
 - **Who do I know at X**: `crm.py contacts.json --who-at "Stripe"` lists people who work there, then people tied to a job there, strongest relationship first (strength counts their replies, recency and relationship type). Recommend the best one or two to ask and offer a short referral-ask draft. If nobody fits, say so and suggest the job-search tracker's recruiter for that company, if any.
 
+- **Occasions**: save only dates the user gives, on the contact's `occasions` (`what`, `date` as MM-DD for yearly, `gift`, `budget`, `ideas`, `given`). `crm.py contacts.json --occasions --md` lists the next 30 days with gift order-by dates (`giftLeadDays`, default 7). For gift ideas and etiquette with recruiters and clients, read `references/occasions.md`; never repeat a past gift.
+
 ## 7. Changes
 
 - **Sent**: `out` entry today; `waiting`; next = today + `replyWaitDays`.
 - **They replied / we talked**: `in` entry with the gist and any date; `active`; next per section 2. A closing reply ("went with another candidate"): suggest a gracious reply, then `paused` with a 90-day reconnect, or `archived`.
+- **Gave a gift**: append `{year, gift}` to that occasion's `given`.
 - **Did what they owed**: `crm.py contacts.json --done <id> --write` (or set `done: true` on that `owe` item).
 - **Snooze / pause / archive / merge**: one update to `contacts/<id>`. Dashboard changes are already saved.
 
@@ -103,8 +107,9 @@ The **us-job-search-automation** tracker saves recruiter contacts on rows (`cont
 |---|---|
 | `references/messages.md` | before the first draft: follow-up, nudge, thank-you, referral ask, reconnect, intro |
 | `references/cadence.md` | follow-up timing |
+| `references/occasions.md` | birthdays, anniversaries, gift ideas and etiquette |
 | `references/job-search.md` | tracker import, application follow-ups |
 | `references/scheduling.md` | weekday reminders |
-| `scripts/crm.py` | report, log, owe/done, brief, who-at, import, calendar file |
+| `scripts/crm.py` | report, log, owe/done, brief, who-at, occasions, drafts, import, calendar file |
 | `scripts/check_update.py` | update check |
 | `assets/networking-crm.html` | first dashboard publish |

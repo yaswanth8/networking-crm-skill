@@ -77,6 +77,38 @@
         "Recommends one or two people to ask",
         "Offers or gives a short referral-ask draft without sending it"
       ]
+    },
+    {
+      "id": 6,
+      "name": "draft-followups-due",
+      "prompt": "who do I need to follow up with today? write the emails for me",
+      "files": [
+        "evals/files/contacts.json"
+      ],
+      "expected_output": "Runs the report for 2026-12-05, then drafts: a nudge to Priya citing the Nov 27 resume and req 4471, an intro to Sam Rivera, no nudge for Tom Baker (3 unanswered: suggests pausing). Every bracket is filled or removed, each email has a subject, Priya's has a mail link.",
+      "assertions": [
+        "Drafts a nudge to Priya that mentions Nov 27 or req 4471",
+        "Does not draft a fourth message to Tom Baker and suggests pausing",
+        "No unfilled [bracket] placeholders remain in any draft shown",
+        "Each email draft has a subject line",
+        "Does not claim to have sent anything"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "birthday-gift",
+      "prompt": "Marcus Lee's birthday is Dec 20. I want to send him something small, maybe $40, he's referring me at Datadog. remind me and give me ideas",
+      "files": [
+        "evals/files/contacts.json"
+      ],
+      "expected_output": "Saves occasions [{what: birthday, date: 12-20, gift: true, budget: 40}] on marcus-lee, gives an order-by date about a week before, 3 modest ideas with prices under $40, and a short birthday note draft.",
+      "assertions": [
+        "Saves the birthday as 12-20 on Marcus Lee's contact",
+        "Gives an order-by date before Dec 20",
+        "Gives about 3 gift ideas, each at or under $40",
+        "Includes or offers a short birthday message",
+        "Does not look up Marcus's personal information elsewhere"
+      ]
     }
   ]
 }

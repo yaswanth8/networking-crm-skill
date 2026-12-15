@@ -24,6 +24,17 @@ Usage:
   crm.py FILE --who-at COMPANY [--today DATE]
       Who the user knows at a company (current company, jobs, tags), strongest relationship first:
       the people to ask for a referral or intro.
+  crm.py FILE --occasions [--days 30] [--today DATE] [--md]
+      Birthdays, work anniversaries, weddings and other dates saved on contacts, with the gift order-by date,
+      budget, ideas and what was given before.
+  crm.py FILE --draft ID [--kind auto|intro|follow-up|nudge|thank-you|check-in|reconnect|owe|occasion|referral-ask]
+         [--channel email|linkedin] [--md]
+      A first draft from the contact's log: subject, body and a mailto: link (opens the user's mail app,
+      sends nothing). --kind auto picks from the contact's state. Claude polishes it; the user sends it.
+
+Occasions live on a contact: "occasions": [{"what": "birthday", "date": "03-14" (yearly) or "2027-06-12" (once),
+  "gift": true, "budget": 50, "ideas": ["..."], "given": [{"year": 2025, "gift": "..."}], "remindDays": 7}]
+settings: "giftLeadDays" (default 7, shipping time before a gift date), "userName" (signs drafts).
 
 Rules (same as assets/networking-crm.html):
   * nextFollowUp missing -> lastContact + cadence (status new -> today, it still needs a first message).
@@ -179,10 +190,197 @@ def report(data, today, days):
                        for c in data["contacts"] if c.get("status") != "archived"
                        for o in c.get("owe") or [] if not o.get("done")), key=lambda x: x["by"] or "9999")
     r["remind"] += [{"id": x["id"], "why": "owe"} for x in r["owe"] if x["by"] and d(x["by"]) <= today + dt.timedelta(days=1)]
-    r["counts"] = {k: len(r[k]) for k in ("overdue", "due", "reachOut", "nudge", "stop", "cold", "owe")}
+    r["occasions"] = occasions(data, today, max(days, 14))
+    r["remind"] += [{"id": x["id"], "why": "occasion"} for x in r["occasions"]
+                    if x["inDays"] <= x["remindDays"] or (x.get("orderBy") and d(x["orderBy"]) <= today)]
+    r["counts"] = {k: len(r[k]) for k in ("overdue", "due", "reachOut", "nudge", "stop", "cold", "owe", "occasions")}
     r["counts"]["active"] = sum(1 for c in data["contacts"] if c.get("status") in OPEN)
     r["contacts"] = data["contacts"]
     return r
+
+
+# ---------- occasions ----------
+
+def next_occasion(o, today):
+    """Next date of an occasion: "MM-DD" repeats yearly, "YYYY-MM-DD" repeats yearly unless yearly is false."""
+    raw = str(o.get("date") or "")
+    m = re.fullmatch(r"(?:(\d{4})-)?(\d{2})-(\d{2})", raw[:10])
+    if not m:
+        return None
+    mo, dy = int(m[2]), int(m[3])
+    if m[1] and o.get("yearly") is False:
+        x = dt.date(int(m[1]), mo, dy)
+        return x if x >= today else None
+    for y in (today.year, today.year + 1):
+        try:
+            x = dt.date(y, mo, dy)
+        except ValueError:  # Feb 29
+            x = dt.date(y, 2, 28)
+        if x >= today:
+            return x
+    return None
+
+
+def occasions(data, today, days=30):
+    st = data["settings"]
+    lead = int(st.get("giftLeadDays") or 7)
+    out = []
+    for c in data["contacts"]:
+        if c.get("status") == "archived":
+            continue
+        for o in c.get("occasions") or []:
+            when = next_occasion(o, today)
+            if not when or (when - today).days > days:
+                continue
+            given = sorted(o.get("given") or [], key=lambda g: g.get("year") or 0)
+            row = {"id": c["id"], "name": c.get("name"), "what": o.get("what") or "occasion", "date": iso(when),
+                   "inDays": (when - today).days, "remindDays": int(o.get("remindDays") or 7),
+                   "gift": bool(o.get("gift")), "budget": o.get("budget"), "ideas": o.get("ideas") or [],
+                   "lastGift": given[-1].get("gift") if given else None,
+                   "pastGifts": [g.get("gift") for g in given]}
+            if o.get("gift"):
+                row["orderBy"] = iso(max(today, when - dt.timedelta(days=lead)))
+            out.append(row)
+    return sorted(out, key=lambda x: x["date"])
+
+
+def occasions_md(rows, today):
+    if not rows:
+        return "No birthdays or other occasions in that window."
+    out = []
+    for x in rows:
+        line = f"- {fmt_day(x['date'])}: {x['name']}'s {x['what']} " + ("(today)" if x["inDays"] == 0 else f"(in {x['inDays']} days)")
+        if x["gift"]:
+            line += f". Gift: order by {fmt_day(x['orderBy'])}" + (f", budget {x['budget']}" if x.get("budget") else "")
+            if x["ideas"]:
+                line += f", ideas: {', '.join(x['ideas'][:3])}"
+            if x["lastGift"]:
+                line += f" (last time: {x['lastGift']}; pick something different)"
+        out.append(line + ".")
+    return "\n".join(out)
+
+
+# ---------- drafts ----------
+
+INTERVIEW = re.compile(r"\b(interview|onsite|on-site|final round|panel|phone screen)\b", re.I)
+
+
+def pick_kind(c, st, today):
+    if any(not o.get("done") for o in c.get("owe") or []):
+        return "owe"
+    if any((x := next_occasion(o, today)) and (x - today).days <= 7 for o in c.get("occasions") or []):
+        return "occasion"
+    log_ = sorted(c.get("log") or [], key=lambda e: e.get("date") or "")
+    last = log_[-1] if log_ else None
+    if last and INTERVIEW.search(last.get("summary", "")) and d(last.get("date")) and (today - d(last["date"])).days <= 1:
+        return "thank-you"
+    if c.get("status") == "new" or not log_:
+        return "referral-ask" if c.get("relationship") in ("referral", "colleague", "friend") and c.get("jobs") else "intro"
+    outs = trailing_out(c)
+    if c.get("status") == "waiting" and outs:
+        return "stop" if outs > int(st.get("maxNudges") or 2) else "nudge"
+    lc = last_contact(c)
+    if lc and (today - lc).days > 2 * cadence(c, st):
+        return "reconnect"
+    return "check-in"
+
+
+def draft(data, cid, kind, channel, today):
+    st = data["settings"]
+    c = next((x for x in data["contacts"] if x["id"] == cid), None)
+    if not c:
+        sys.exit(f"no contact with id {cid!r}")
+    kind = pick_kind(c, st, today) if kind in (None, "auto") else kind
+    first = (c.get("name") or "there").split()[0]
+    me = st.get("userName") or "[your name]"
+    job = (c.get("jobs") or [{}])[-1]
+    role = job.get("title")
+    company = job.get("company") or c.get("company") or "[company]"
+    log_ = sorted(c.get("log") or [], key=lambda e: e.get("date") or "")
+    last = log_[-1] if log_ else {}
+    when = fmt_day(last.get("date")) if last.get("date") else "[date]"
+    gist = (last.get("summary") or "").rstrip(".")
+    owed = [o["what"] for o in c.get("owe") or [] if not o.get("done")]
+    occ = next((o for o in c.get("occasions") or [] if next_occasion(o, today) and (next_occasion(o, today) - today).days <= 7), None)
+    nudge_no = trailing_out(c)
+    subject, body = (f"Re: {role}" if role else "Following up"), ""
+    the_role = role or "the role"
+    if kind == "stop":
+        return {"id": cid, "kind": "stop", "note": f"{nudge_no} messages without a reply. Suggest pausing this contact instead of another nudge."}
+    if kind == "intro":
+        subject = f"{role or '[role]'}: {me}"
+        body = (f"Hi {first},\n\nI came across {('the ' + role + ' role') if role else '[the role or your post]'} at {company}. I have [N] years with "
+                "[the 2-3 skills it asks for], most recently [one concrete result]. Resume attached. "
+                "[Work authorization, location or rate if the post asked.] Could we set up a quick call?")
+    elif kind == "follow-up":
+        subject = f"{role or '[role]'}: {me}"
+        body = (f"Hi {first},\n\nFollowing up on {('the ' + role + ' role') if role else '[the role]'} at {company}" + (f" ({gist.lower()} on {when})" if gist else "")
+                + f". I'm still very interested, especially in [one specific thing about the team or stack]. "
+                "Is there an update on next steps, or anything else you need from me?")
+    elif kind == "nudge" and nudge_no >= 2:
+        body = (f"Hi {first},\n\nOne more note on {the_role}. If the position is filled or on hold, no problem at all; a quick word either way "
+                "helps me plan. And if something else on your desk fits [2-3 word skill summary], I'd be glad to hear about it.")
+    elif kind == "nudge":
+        body = (f"Hi {first},\n\nFollowing up on my note from {when}" + (f" ({gist[0].lower() + gist[1:]})" if gist else "")
+                + (f". Is there an update on {role}, or anything else you need from me?" if role else ". Is there an update, or anything else you need from me?"))
+    elif kind == "thank-you":
+        subject = f"Thank you, {role} interview" if role else "Thank you for today"
+        body = (f"Hi {first},\n\nThank you for your time today. I enjoyed talking about [specific topic], and it made me more excited about "
+                f"{company}. [One sentence tying your experience to a need they mentioned.] Looking forward to hearing about next steps.")
+    elif kind == "owe":
+        subject = f"Re: {owed[0]}" if owed else subject
+        body = (f"Hi {first},\n\nAs promised" + (f" when we talked on {when}" if last else "") + f", here is {owed[0] if owed else '[what you promised]'}: "
+                "[link or attachment]. " + ("Happy to send anything else that helps." if c.get("relationship") != "friend" else ""))
+    elif kind == "occasion":
+        what = (occ or {}).get("what", "occasion")
+        subject = {"birthday": "Happy birthday!", "work-anniversary": "Happy work anniversary!"}.get(what, f"Congratulations, {first}!")
+        body = (f"Hi {first},\n\n" + {"birthday": "Happy birthday! Hope the year ahead is a great one.",
+                                       "work-anniversary": f"Happy work anniversary at {c.get('company') or 'the company'}! [One line on something they did that you noticed.]"}
+                .get(what, f"Congratulations on the {what}! [One personal line.]") + " [Optional: a short update or a 'let's catch up soon'.]")
+    elif kind == "reconnect":
+        subject = f"Catching up, {first}"
+        body = (f"Hi {first},\n\nSaw [their news: new role, launch, post] and wanted to say congrats. [One line on what you've been up to.] "
+                "Would you be up for a 20-minute catch-up sometime this month?")
+    elif kind == "referral-ask":
+        subject = f"Referral for {role or '[role]'} at {company}?"
+        body = (f"Hi {first},\n\nI'm applying for {role or '[role]'} at {company}" + (f" ({job['url']})" if job.get("url") else "")
+                + ". Given [how you know each other], would you be comfortable referring me? I've put a 3-line summary below you can paste into "
+                "the referral form. No worries at all if the timing isn't right.\n\n[3-line summary]")
+    else:  # check-in
+        subject = f"Checking in, {first}"
+        body = (f"Hi {first},\n\nIt's been a little while since " + (f"we talked about {gist[0].lower() + gist[1:]}" if gist else "we last talked")
+                + ". [One line of news or something useful for them.] [One easy ask, or none.]")
+    sign = {"occasion": "", "thank-you": "Best,\n"}.get(kind, "Thanks,\n")
+    body += f"\n\n{sign}{me}"
+    if channel == "linkedin":
+        body = body[: body.rindex("\n\n")]
+        body = re.sub(r"^(Hi [^,\n]+,)\n\n(\w)", lambda m: m[1] + " " + (m[2].lower() if m[2] != "I" else m[2]), body).replace("\n\n", " ").strip()
+    from urllib.parse import quote
+    out = {"id": cid, "name": c.get("name"), "kind": kind, "channel": channel, "to": c.get("email"),
+           "subject": subject if channel == "email" else None, "body": body, "chars": len(body),
+           "blanks": re.findall(r"\[[^\]]+\]", body)}
+    if channel == "email" and c.get("email"):
+        out["mailto"] = f"mailto:{quote(c['email'])}?subject={quote(subject)}&body={quote(body)}"
+    if channel == "linkedin" and len(body) > 300:
+        out["warning"] = "over LinkedIn's 300-character note limit: shorten it or send as a message"
+    return out
+
+
+def draft_md(x):
+    if x["kind"] == "stop":
+        return x["note"]
+    out = [f"**{x['kind'].replace('-', ' ').capitalize()} for {x['name']}**", ""]
+    if x.get("subject"):
+        out.append(f"Subject: {x['subject']}")
+        out.append("")
+    out += ["```", x["body"], "```"]
+    if x.get("blanks"):
+        out.append(f"Fill in: {', '.join(x['blanks'])}")
+    if x.get("warning"):
+        out.append(x["warning"])
+    if x.get("mailto"):
+        out.append(f"[Open in your mail app]({x['mailto']})")
+    return "\n".join(out)
 
 
 def fmt_day(s):
@@ -223,6 +421,9 @@ def md(r, data, today):
     if r["cold"]:
         out.append("**Going cold**")
         out += [f"- {who(x)}: last talked {x['daysSince']} days ago{last(x, False)}" for x in r["cold"]]
+    if r.get("occasions"):
+        out.append("**Occasions**")
+        out.append(occasions_md(r["occasions"], today))
     if r["duplicates"]:
         out.append("**Possible duplicates**: " + "; ".join(" and ".join(p) for p in r["duplicates"]))
     if not out:
@@ -367,14 +568,27 @@ def ics(data, today):
         normalize(c, data["settings"], today)
         nf = d(c.get("nextFollowUp"))
         if c.get("status") not in OPEN or not nf:
-            continue
-        nf = max(nf, today)
-        what = "Reach out to" if c["status"] == "new" else ("Nudge" if c["status"] == "waiting" else "Follow up with")
-        lines += ["BEGIN:VEVENT", f"UID:{c['id']}-{nf:%Y%m%d}@networking-crm", f"DTSTAMP:{stamp}",
-                  f"DTSTART;VALUE=DATE:{nf:%Y%m%d}", f"DTEND;VALUE=DATE:{nf + dt.timedelta(days=1):%Y%m%d}",
-                  "SUMMARY:" + esc(f"{what} {c.get('name')}" + (f" ({c['company']})" if c.get("company") else "")),
-                  "DESCRIPTION:" + esc(c.get("howMet") or c.get("notes") or "Ask Claude to draft the message."),
-                  "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Follow up", "TRIGGER:PT9H", "END:VALARM", "END:VEVENT"]
+            nf = None
+        if nf:
+            nf = max(nf, today)
+        if nf:
+            what = "Reach out to" if c["status"] == "new" else ("Nudge" if c["status"] == "waiting" else "Follow up with")
+            lines += ["BEGIN:VEVENT", f"UID:{c['id']}-{nf:%Y%m%d}@networking-crm", f"DTSTAMP:{stamp}",
+                      f"DTSTART;VALUE=DATE:{nf:%Y%m%d}", f"DTEND;VALUE=DATE:{nf + dt.timedelta(days=1):%Y%m%d}",
+                      "SUMMARY:" + esc(f"{what} {c.get('name')}" + (f" ({c['company']})" if c.get("company") else "")),
+                      "DESCRIPTION:" + esc(c.get("howMet") or c.get("notes") or "Ask Claude to draft the message."),
+                      "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Follow up", "TRIGGER:PT9H", "END:VALARM", "END:VEVENT"]
+        for i, o in enumerate(c.get("occasions") or []):
+            when = next_occasion(o, today)
+            if not when:
+                continue
+            yearly = o.get("yearly") is not False
+            lines += ["BEGIN:VEVENT", f"UID:{c['id']}-occ{i}@networking-crm", f"DTSTAMP:{stamp}",
+                      f"DTSTART;VALUE=DATE:{when:%Y%m%d}", f"DTEND;VALUE=DATE:{when + dt.timedelta(days=1):%Y%m%d}"]
+            lines += ["RRULE:FREQ=YEARLY"] if yearly else []
+            lines += ["SUMMARY:" + esc(f"{c.get('name')}: {o.get('what') or 'occasion'}"),
+                      "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Occasion coming up",
+                      f"TRIGGER:-P{int(o.get('remindDays') or 7)}D", "END:VALARM", "END:VEVENT"]
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"
 
@@ -399,11 +613,22 @@ def main(argv=None):
     ap.add_argument("--done")
     ap.add_argument("--brief")
     ap.add_argument("--who-at")
+    ap.add_argument("--occasions", action="store_true")
+    ap.add_argument("--draft")
+    ap.add_argument("--kind", default="auto")
     a = ap.parse_args(argv)
     today = d(a.today) or dt.date.today()
     data = load(a.file)
     if a.brief:
         print(brief(data, a.brief, today))
+        return 0
+    if a.occasions:
+        rows = occasions(data, today, max(a.days, 30) if a.days == 7 else a.days)
+        print(occasions_md(rows, today) if a.md else json.dumps(rows, indent=1))
+        return 0
+    if a.draft:
+        x = draft(data, a.draft, a.kind, "linkedin" if a.channel == "linkedin" else "email", today)
+        print(draft_md(x) if a.md else json.dumps(x, indent=1))
         return 0
     if a.who_at:
         print(json.dumps(who_at(data, a.who_at, today), indent=1))

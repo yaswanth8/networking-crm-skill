@@ -31,6 +31,8 @@ Want drafts for these?
 
 - **Who to follow up with, today.** Waiting on a reply for a week? It's time for a nudge. A hiring manager said "next week" and next week passed? Overdue. Someone went quiet after three messages? It tells you to stop, so you never pester.
 - **Drafts that sound like you.** Short, specific follow-ups, nudges, thank-you notes, referral asks and reconnect messages that mention the role, the req and what was last said, with one easy ask. You copy and send; Claude never sends anything.
+- **One-click email drafts.** Ask for follow-ups and it picks the right message for each person (first nudge, second nudge, thank-you, the thing you promised, a reconnect), fills in the details from your history, and gives a link that opens it in your mail app, ready to send.
+- **Birthdays, anniversaries and gifts.** Save the dates that matter; it reminds you a week ahead, tells you when to order a gift, suggests ideas within your budget, and remembers what you gave last time.
 - **A rhythm for every relationship.** Hiring managers every 10 days, recruiters 14, referrals 21, mentors 45, friends 90. A date someone actually named always wins, and you can change any default.
 - **Promises you made.** "I'll send my portfolio by Friday" is tracked under **You owe** until you tick it off, and the next follow-up moves up to match.
 - **Call prep in one screen.** Before a call: who they are, how you met, the last few touches, what they promised, what you owe and the jobs in play.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 (2026-12-15)
+- **Email follow-up drafter**: `crm.py --draft ID` writes a first draft from the contact's log and state. `--kind auto` picks intro (never contacted), first or second nudge (by unanswered count), thank-you (an interview in the last day), owe (deliver what the user promised), occasion, reconnect (going cold) or check-in, and says "stop" instead of a third nudge. It fills names, dates, role and the last thing said, leaves `[brackets]` for what only the user knows, and returns a `mailto:` link that opens the user's mail app with the draft. `--channel linkedin` drops subject and signature and warns past 300 characters.
+- **Gifts and occasions**: contacts can carry `occasions` (birthday, work anniversary, wedding, new job...) with a yearly `MM-DD` date, gift flag, budget, ideas and past gifts. `crm.py --occasions` lists what's coming with the gift order-by date (`giftLeadDays`, default 7); the report gets an Occasions block and reminders, the calendar file gets yearly events, and the dashboard shows an occasion pill on the contact.
+- New `references/occasions.md` (gift ideas and etiquette for recruiters, mentors and friends); the drafter is documented in `references/messages.md`. 2 new tests, 2 new evals.
+
 ## 1.1.0 (2026-12-10)
 - **You owe**: `--log ... --owe "send portfolio" --owe-by DATE` tracks promises the user made; they lead the report until `--done ID`, pull the follow-up date forward, and show on the dashboard with a Done button.
 - **Call prep brief**: `crm.py --brief ID` gives a one-screen brief: who, how you met, last touches, their promises, what you owe, jobs, relationship strength.
