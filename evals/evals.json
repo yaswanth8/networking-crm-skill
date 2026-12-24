@@ -109,6 +109,21 @@
         "Includes or offers a short birthday message",
         "Does not look up Marcus's personal information elsewhere"
       ]
+    },
+    {
+      "id": 8,
+      "name": "outreach-stats",
+      "prompt": "is my outreach actually working? do recruiters even answer me",
+      "files": [
+        "evals/files/contacts.json"
+      ],
+      "expected_output": "Runs --stats, gives messages sent and reply rate by channel or relationship, and says when there is too little data.",
+      "assertions": [
+        "Uses crm.py --stats or the same count",
+        "Gives a reply rate with the number of messages behind it",
+        "Says the sample is small when it is",
+        "Sends nothing"
+      ]
     }
   ]
 }

@@ -1,6 +1,6 @@
 # Networking CRM: a Claude skill
 
-Version 1.1.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/networking-crm-skill/raw/main/dist/networking-crm.zip)
+Version 1.3.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/networking-crm-skill/raw/main/dist/networking-crm.zip)
 
 A private personal CRM that lives in your Claude chats. Tell Claude who you met, paste an email thread or your notes from a coffee chat, and it remembers what was said, works out when to follow up, and writes the follow-up for you to send. Built for job seekers and anyone keeping a professional network warm, and it pairs with the [us-job-search-automation](https://github.com/yaswanth8/job-search-skills) skill by importing the recruiters your job tracker found.
 
@@ -29,6 +29,8 @@ Stop nudging (pause or archive?)
 Want drafts for these?
 ```
 
+- **Search your LinkedIn connections.** Attach your own LinkedIn export and ask "who do I know at Stripe?". It is searched, not stored.
+- **What gets replies.** Reply rate by channel and relationship, so you know where outreach is worth it.
 - **Who to follow up with, today.** Waiting on a reply for a week? It's time for a nudge. A hiring manager said "next week" and next week passed? Overdue. Someone went quiet after three messages? It tells you to stop, so you never pester.
 - **Drafts that sound like you.** Short, specific follow-ups, nudges, thank-you notes, referral asks and reconnect messages that mention the role, the req and what was last said, with one easy ask. You copy and send; Claude never sends anything.
 - **One-click email drafts.** Ask for follow-ups and it picks the right message for each person (first nudge, second nudge, thank-you, the thing you promised, a reconnect), fills in the details from your history, and gives a link that opens it in your mail app, ready to send.

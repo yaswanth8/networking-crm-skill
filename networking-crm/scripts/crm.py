@@ -32,6 +32,13 @@ Usage:
       A first draft from the contact's log: subject, body and a mailto: link (opens the user's mail app,
       sends nothing). --kind auto picks from the contact's state. Claude polishes it; the user sends it.
 
+  crm.py FILE --connections Connections.csv --who-at COMPANY [--add] [--write]
+      Search the user's own LinkedIn export (Settings > Data privacy > Get a copy of your data > Connections)
+      next to the saved contacts. Nothing is stored unless --add, which saves only that company's matches,
+      paused (no follow-up nagging) until the user reaches out.
+  crm.py FILE --stats [--days 90] [--today DATE] [--md]
+      What gets answered: messages sent, reply rate by channel and relationship, usual days to a reply.
+
 Occasions live on a contact: "occasions": [{"what": "birthday", "date": "03-14" (yearly) or "2027-06-12" (once),
   "gift": true, "budget": 50, "ideas": ["..."], "given": [{"year": 2025, "gift": "..."}], "remindDays": 7}]
 settings: "giftLeadDays" (default 7, shipping time before a gift date), "userName" (signs drafts).
@@ -44,7 +51,9 @@ Rules (same as assets/networking-crm.html):
 Never sends anything. Stdlib only.
 """
 import argparse
+import csv
 import datetime as dt
+import io
 import json
 import re
 import sys
@@ -482,6 +491,103 @@ def who_at(data, company, today):
     return sorted(out, key=lambda x: (x["via"] != "works there", -x["strength"]))
 
 
+def read_connections(path):
+    """LinkedIn's Connections.csv: a few note lines, then First Name, Last Name, URL, Email Address, Company, Position, Connected On."""
+    lines = Path(path).read_text(encoding="utf-8-sig").splitlines()
+    start = next((i for i, l in enumerate(lines) if l.lower().startswith("first name")), None)
+    if start is None:
+        sys.exit("this is not a LinkedIn Connections.csv: no 'First Name' header row")
+    out = []
+    for r in csv.DictReader(io.StringIO("\n".join(lines[start:]))):
+        r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items() if isinstance(v, str)}
+        name = " ".join(x for x in (r.get("first name"), r.get("last name")) if x)
+        if not name:
+            continue
+        try:
+            on = dt.datetime.strptime(r.get("connected on", ""), "%d %b %Y").date().isoformat()
+        except ValueError:
+            on = None
+        out.append({"name": name, "company": r.get("company") or None, "title": r.get("position") or None,
+                    "linkedin": r.get("url") or None, "email": r.get("email address") or None, "connectedOn": on})
+    return out
+
+
+def connections_at(data, conns, company, add=False):
+    """Export rows at a company that are not saved contacts yet; with add, save them paused."""
+    words = lambda s: f" {re.sub(r'[^a-z0-9]+', ' ', str(s or '').lower()).strip()} "
+    q = words(company)
+    known = set().union(*(key_set(c) for c in data["contacts"])) if data["contacts"] else set()
+    ids = {c["id"] for c in data["contacts"]}
+    found = []
+    for c in conns:
+        if not q.strip() or q not in words(c["company"]) or key_set(c) & known:
+            continue
+        found.append(c)
+        if add:
+            base = slug(c["name"])
+            cid, i = base, 2
+            while cid in ids:
+                cid, i = f"{base}-{i}", i + 1
+            ids.add(cid)
+            on = f" on {c['connectedOn']}" if c["connectedOn"] else ""
+            data["contacts"].append({"id": cid, "name": c["name"], "company": c["company"], "title": c["title"],
+                                     "relationship": "other", "email": c["email"], "linkedin": c["linkedin"],
+                                     "howMet": "LinkedIn connection" + on, "tags": ["linkedin"], "jobs": [], "status": "paused",
+                                     "cadenceDays": None, "lastContact": None, "nextFollowUp": None, "log": [], "notes": "",
+                                     "source": "linkedin-export"})
+            c["id"] = cid
+    return found
+
+
+def outreach_stats(data, today, days=90):
+    """A sent message counts as answered when they wrote back before the user's next one, within 30 days."""
+    st = data["settings"]
+    wait = int(st.get("replyWaitDays") or 7)
+    since = today - dt.timedelta(days=days)
+    by = {"channel": {}, "relationship": {}}
+    sent = answered = pending = 0
+    gaps = []
+    for c in data["contacts"]:
+        log_ = sorted((e for e in c.get("log") or [] if d(e.get("date"))), key=lambda e: e["date"])
+        for i, e in enumerate(log_):
+            on = d(e["date"])
+            if e.get("dir", "out") != "out" or not since <= on <= today:
+                continue
+            nxt = log_[i + 1] if i + 1 < len(log_) else None
+            got = bool(nxt and nxt.get("dir") == "in" and (d(nxt["date"]) - on).days <= 30)
+            if not got and (today - on).days < wait:
+                pending += 1  # too early to call
+                continue
+            sent += 1
+            answered += got
+            if got:
+                gaps.append((d(nxt["date"]) - on).days)
+            for k, v in (("channel", e.get("channel") or "other"), ("relationship", c.get("relationship") or "other")):
+                row = by[k].setdefault(v, [0, 0])
+                row[0] += 1
+                row[1] += got
+    gaps.sort()
+    table = lambda rows: [{"name": k, "sent": n, "answered": g, "rate": round(100 * g / n)}
+                          for k, (n, g) in sorted(rows.items(), key=lambda kv: (-kv[1][1] / kv[1][0], -kv[1][0]))]
+    return {"days": days, "sent": sent, "answered": answered, "rate": round(100 * answered / sent) if sent else None,
+            "pending": pending, "usualDaysToReply": gaps[len(gaps) // 2] if gaps else None,
+            "byChannel": table(by["channel"]), "byRelationship": table(by["relationship"])}
+
+
+def stats_md(s):
+    if not s["sent"]:
+        return f"No messages old enough to judge in the last {s['days']} days" + (f" ({s['pending']} still waiting)." if s["pending"] else ".")
+    out = [f"{s['answered']} of {s['sent']} messages answered ({s['rate']}%) in the last {s['days']} days."
+           + (f" Replies usually take {s['usualDaysToReply']} day{'s' if s['usualDaysToReply'] != 1 else ''}." if s["usualDaysToReply"] is not None else "")
+           + (f" {s['pending']} more still waiting." if s["pending"] else "")]
+    for title, rows in (("By channel", s["byChannel"]), ("By relationship", s["byRelationship"])):
+        out += ["", f"| {title} | Sent | Answered |", "|---|---:|---:|"]
+        out += [f"| {r['name']} | {r['sent']} | {r['answered']}" + (f" ({r['rate']}%)" if r["sent"] >= 5 else "") + " |" for r in rows]
+    if s["sent"] < 10:
+        out += ["", "Under 10 messages: too few to read much into."]
+    return "\n".join(out)
+
+
 def brief(data, cid, today):
     c = next((x for x in data["contacts"] if x["id"] == cid), None)
     if not c:
@@ -614,6 +720,9 @@ def main(argv=None):
     ap.add_argument("--brief")
     ap.add_argument("--who-at")
     ap.add_argument("--occasions", action="store_true")
+    ap.add_argument("--connections")
+    ap.add_argument("--add", action="store_true")
+    ap.add_argument("--stats", action="store_true")
     ap.add_argument("--draft")
     ap.add_argument("--kind", default="auto")
     a = ap.parse_args(argv)
@@ -629,6 +738,19 @@ def main(argv=None):
     if a.draft:
         x = draft(data, a.draft, a.kind, "linkedin" if a.channel == "linkedin" else "email", today)
         print(draft_md(x) if a.md else json.dumps(x, indent=1))
+        return 0
+    if a.stats:
+        s = outreach_stats(data, today, 90 if a.days == 7 else a.days)
+        print(stats_md(s) if a.md else json.dumps(s, indent=1))
+        return 0
+    if a.connections:
+        if not a.who_at:
+            sys.exit("--connections needs --who-at COMPANY")
+        saved = who_at(data, a.who_at, today)
+        found = connections_at(data, read_connections(a.connections), a.who_at, a.add)
+        if a.add and a.write:
+            Path(a.file).write_text(json.dumps(data, indent=1) + "\n")
+        print(json.dumps({"saved": saved, "linkedin": found}, indent=1))
         return 0
     if a.who_at:
         print(json.dumps(who_at(data, a.who_at, today), indent=1))

@@ -1,5 +1,6 @@
 """Tests for the networking-crm scripts. Run: python3 -m unittest discover -s tests -v"""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -245,6 +246,50 @@ class NewInV12(unittest.TestCase):
         li = json.loads(run(f, "--draft", "a", "--channel", "linkedin", "--today", "2026-12-09"))
         self.assertIsNone(li["subject"])
         self.assertNotIn("\n", li["body"])
+
+
+class ExportAndStats(unittest.TestCase):
+    CSV = ("Notes:\n\"When exporting, some emails are missing\"\n\nFirst Name,Last Name,URL,Email Address,Company,Position,Connected On\n"
+           "Ana,Lopez,https://www.linkedin.com/in/ana,,\"Stripe, Inc.\",Engineer,04 Dec 2023\n"
+           "Priya,Shah,https://www.linkedin.com/in/priya,,Stripe,Recruiter,01 Jan 2024\n"
+           "Bo,Li,https://www.linkedin.com/in/bo,,Pinstripe Labs,CEO,01 Jan 2024\n")
+
+    def setUp(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
+            f.write(self.CSV)
+        self.csv = f.name
+        self.file = write([{"id": "priya", "name": "Priya Shah", "company": "Stripe", "linkedin": "https://linkedin.com/in/priya", "log": []}])
+
+    def test_search_stores_nothing(self):
+        r = json.loads(run(self.file, "--connections", self.csv, "--who-at", "stripe", "--write"))
+        self.assertEqual([x["name"] for x in r["linkedin"]], ["Ana Lopez"])
+        self.assertEqual([x["id"] for x in r["saved"]], ["priya"])
+        self.assertEqual(len(json.loads(Path(self.file).read_text())["contacts"]), 1)
+
+    def test_add_is_paused_and_not_nagged(self):
+        run(self.file, "--connections", self.csv, "--who-at", "stripe", "--add", "--write")
+        ana = json.loads(Path(self.file).read_text())["contacts"][1]
+        self.assertEqual((ana["status"], ana["howMet"]), ("paused", "LinkedIn connection on 2023-12-04"))
+        rep = json.loads(run(self.file, "--today", "2026-12-20"))
+        listed = json.dumps([rep[k] for k in ("overdue", "due", "reachOut", "nudge", "cold", "remind")])
+        self.assertNotIn("ana-lopez", listed)
+
+    def test_reply_rate(self):
+        people = [{"name": "A", "relationship": "recruiter", "log": [out("2026-11-01"), inn("2026-11-04"), out("2026-12-19")]},
+                  {"name": "B", "relationship": "recruiter", "log": [out("2026-11-01"), out("2026-11-10")]},
+                  {"name": "C", "relationship": "mentor", "log": [out("2026-01-01")]}]
+        s = json.loads(run(write(people), "--stats", "--today", "2026-12-20"))
+        self.assertEqual((s["sent"], s["answered"], s["pending"], s["usualDaysToReply"]), (3, 1, 1, 3))
+        self.assertIn("1 of 3 messages answered", run(write(people), "--stats", "--md", "--today", "2026-12-20"))
+
+
+class Frontmatter(unittest.TestCase):
+    def test_description_can_be_uploaded(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "networking-crm", "SKILL.md"), encoding="utf-8") as f:
+            desc = next(l for l in f if l.startswith("description: "))[len("description: "):].strip()
+        self.assertLessEqual(len(desc), 1024)
+        self.assertNotIn(": ", desc)  # an unquoted colon breaks the YAML header
+        self.assertNotRegex(desc, "[<>]")
 
 
 if __name__ == "__main__":
