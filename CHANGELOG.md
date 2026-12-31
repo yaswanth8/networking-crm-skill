@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0 (2026-12-31)
+- **Top 3**: `--top 3` turns the whole list into the few people most worth a message today, each with the reason and the draft that fits.
+- **Merge duplicates**: `--merge KEEP OTHER` joins two records' logs, promises, jobs and tags.
+- **Close one promise**: `--done ID --what "portfolio"` no longer closes everything you owe that person.
+- **Fixed**: one impossible date (Feb 30) stopped every report; two people with the same name overwrote each other; "who do I know at Meta" also listed Metabase.
+- Shorter instructions; 6 back-test cases in `tests/test_backtest.py`, 1 new eval.
+
 ## 1.3.0 (2026-12-24)
 - **LinkedIn connections**: `crm.py --who-at Stripe --connections Connections.csv` searches your own LinkedIn export for people at a company. Nothing is stored unless you pick someone to add.
 - **What gets replies**: `--stats` shows reply rate by channel and relationship and the usual days to a reply.

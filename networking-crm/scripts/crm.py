@@ -17,8 +17,12 @@ Usage:
       Calendar file with one all-day "Follow up" event per contact that has a next date.
   crm.py FILE --log ID ... --owe "send portfolio" [--owe-by DATE]
       Also record something the user promised this person; it shows under "owe" until done.
-  crm.py FILE --done ID [--write]
-      Mark everything the user owes that contact as done.
+  crm.py FILE --done ID [--what "portfolio"] [--write]
+      Mark what the user owes that contact as done: the promise matching --what, or all of them.
+  crm.py FILE --top 3 [--md]
+      The few people most worth a message today, across every list, with the reason and the draft kind.
+  crm.py FILE --merge KEEP OTHER [--write]
+      Fold a duplicate into the contact to keep (logs, promises, jobs, tags). Prints {"contact", "delete"}.
   crm.py FILE --brief ID [--today DATE]
       Prep brief before a call or meeting: who, how you met, timeline, open promises both ways, jobs.
   crm.py FILE --who-at COMPANY [--today DATE]
@@ -69,7 +73,22 @@ def d(s):
     if not s:
         return None
     m = re.match(r"(\d{4})-(\d{2})-(\d{2})", str(s))
-    return dt.date(int(m[1]), int(m[2]), int(m[3])) if m else None
+    try:
+        return dt.date(int(m[1]), int(m[2]), int(m[3])) if m else None
+    except ValueError:  # Feb 30: treat a mistyped date as missing
+        return None
+
+
+def num(v, default):
+    """A setting that may be 0 on purpose."""
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def words(s):
+    return f" {re.sub(r'[^a-z0-9]+', ' ', str(s or '').lower()).strip()} "
 
 
 def iso(x):
@@ -88,8 +107,14 @@ def load(path):
         data = {"contacts": data}
     data.setdefault("contacts", [])
     data.setdefault("settings", {})
+    used = {c["id"] for c in data["contacts"] if c.get("id")}
     for i, c in enumerate(data["contacts"]):
-        c.setdefault("id", slug(c.get("name") or f"contact-{i + 1}"))
+        if not c.get("id"):
+            base = slug(c.get("name") or f"contact-{i + 1}")
+            c["id"], n = base, 2
+            while c["id"] in used:
+                c["id"], n = f"{base}-{n}", n + 1
+            used.add(c["id"])
         c.setdefault("log", [])
         c.setdefault("status", "active")
     return data
@@ -128,7 +153,7 @@ def normalize(c, st, today):
         if c.get("status") == "new" or not lc:
             c["nextFollowUp"] = iso(today)
         else:
-            wait = int(st.get("replyWaitDays") or 7)
+            wait = num(st.get("replyWaitDays"), 7)
             c["nextFollowUp"] = iso(lc + dt.timedelta(days=wait if c["status"] == "waiting" else cadence(c, st)))
     return c
 
@@ -162,7 +187,7 @@ def duplicates(contacts):
 
 def report(data, today, days):
     st = data["settings"]
-    max_n = int(st.get("maxNudges") or 2)
+    max_n = num(st.get("maxNudges"), 2)
     r = {k: [] for k in ("overdue", "due", "reachOut", "nudge", "stop", "cold")}
     for c in data["contacts"]:
         normalize(c, st, today)
@@ -232,7 +257,7 @@ def next_occasion(o, today):
 
 def occasions(data, today, days=30):
     st = data["settings"]
-    lead = int(st.get("giftLeadDays") or 7)
+    lead = num(st.get("giftLeadDays"), 7)
     out = []
     for c in data["contacts"]:
         if c.get("status") == "archived":
@@ -243,7 +268,7 @@ def occasions(data, today, days=30):
                 continue
             given = sorted(o.get("given") or [], key=lambda g: g.get("year") or 0)
             row = {"id": c["id"], "name": c.get("name"), "what": o.get("what") or "occasion", "date": iso(when),
-                   "inDays": (when - today).days, "remindDays": int(o.get("remindDays") or 7),
+                   "inDays": (when - today).days, "remindDays": num(o.get("remindDays"), 7),
                    "gift": bool(o.get("gift")), "budget": o.get("budget"), "ideas": o.get("ideas") or [],
                    "lastGift": given[-1].get("gift") if given else None,
                    "pastGifts": [g.get("gift") for g in given]}
@@ -287,7 +312,7 @@ def pick_kind(c, st, today):
         return "referral-ask" if c.get("relationship") in ("referral", "colleague", "friend") and c.get("jobs") else "intro"
     outs = trailing_out(c)
     if c.get("status") == "waiting" and outs:
-        return "stop" if outs > int(st.get("maxNudges") or 2) else "nudge"
+        return "stop" if outs > num(st.get("maxNudges"), 2) else "nudge"
     lc = last_contact(c)
     if lc and (today - lc).days > 2 * cadence(c, st):
         return "reconnect"
@@ -414,7 +439,7 @@ def md(r, data, today):
         out += [f"- {who(x)}: {x['what']}" + (f" (by {fmt_day(x['by'])}{', late' if x['late'] else ''})" if x["by"] else "") for x in r["owe"]]
     if r["nudge"]:
         out.append("**Nudge** (no reply yet)")
-        out += [f"- {who(x)}: no reply since {fmt_day(x['lastContact'])}, nudge {x['nudgeNo']} of {int(data['settings'].get('maxNudges') or 2)}{last(x, False)}" for x in r["nudge"]]
+        out += [f"- {who(x)}: no reply since {fmt_day(x['lastContact'])}, nudge {x['nudgeNo']} of {num(data['settings'].get('maxNudges'), 2)}{last(x, False)}" for x in r["nudge"]]
     if r["overdue"]:
         out.append("**Overdue follow-ups**")
         out += [f"- {who(x)}: was due {fmt_day(x['nextFollowUp'])}, {x['daysLate']} days ago{last(x)}" for x in r["overdue"]]
@@ -453,7 +478,7 @@ def log(data, cid, summary, channel, direction, on, nxt, today, owe=None, owe_by
     c["lastContact"] = iso(last_contact(c))
     if direction == "out":
         c["status"] = "waiting"
-        default = on + dt.timedelta(days=int(st.get("replyWaitDays") or 7))
+        default = on + dt.timedelta(days=num(st.get("replyWaitDays"), 7))
     else:
         c["status"] = "active"
         default = on + dt.timedelta(days=cadence(c, st))
@@ -477,8 +502,8 @@ def strength(c, today):
 
 
 def who_at(data, company, today):
-    q = re.sub(r"\W+", " ", company.lower()).strip()
-    hit = lambda s: q and q in re.sub(r"\W+", " ", str(s or "").lower())
+    q = words(company)
+    hit = lambda s: q.strip() and q in words(s)  # whole words: "Meta" is not "Metabase"
     out = []
     for c in data["contacts"]:
         if c.get("status") == "archived":
@@ -514,7 +539,6 @@ def read_connections(path):
 
 def connections_at(data, conns, company, add=False):
     """Export rows at a company that are not saved contacts yet; with add, save them paused."""
-    words = lambda s: f" {re.sub(r'[^a-z0-9]+', ' ', str(s or '').lower()).strip()} "
     q = words(company)
     known = set().union(*(key_set(c) for c in data["contacts"])) if data["contacts"] else set()
     ids = {c["id"] for c in data["contacts"]}
@@ -542,7 +566,7 @@ def connections_at(data, conns, company, add=False):
 def outreach_stats(data, today, days=90):
     """A sent message counts as answered when they wrote back before the user's next one, within 30 days."""
     st = data["settings"]
-    wait = int(st.get("replyWaitDays") or 7)
+    wait = num(st.get("replyWaitDays"), 7)
     since = today - dt.timedelta(days=days)
     by = {"channel": {}, "relationship": {}}
     sent = answered = pending = 0
@@ -609,6 +633,71 @@ def brief(data, cid, today):
     if c.get("notes"):
         lines += ["", f"Notes: {c['notes']}"]
     return "\n".join(lines)
+
+
+WHY_TOP = {"owe": (100, "owe"), "occasion": (70, "occasion"), "nudge": (60, "nudge"), "overdue": (50, "check-in"),
+           "due": (40, "check-in"), "reachOut": (30, "intro"), "cold": (25, "reconnect")}
+
+
+def top(r, data, today, n):
+    """One ranked list across every bucket: at most one row per person, best reason first."""
+    by = {c["id"]: c for c in data["contacts"]}
+    best = {}
+
+    def put(x, key, why, extra=0):
+        base, kind = WHY_TOP[key]
+        c = by[x["id"]]
+        score = base + extra + strength(c, today) / 5 + (8 if c.get("jobs") else 0)
+        if x["id"] not in best or best[x["id"]]["score"] < score:
+            best[x["id"]] = {"id": x["id"], "name": x.get("name"), "company": c.get("company"), "kind": kind, "why": why, "score": round(score, 1)}
+    for x in r["owe"]:
+        by_ = d(x["by"])
+        if not by_ or by_ <= today + dt.timedelta(days=3):
+            put(x, "owe", f"you owe: {x['what']}" + (", late" if x["late"] else f", by {fmt_day(x['by'])}" if by_ else ""), 20 if x["late"] else 0)
+    for x in r["occasions"]:
+        if x["inDays"] <= 1:
+            put(x, "occasion", f"{x['what']} " + ("today" if x["inDays"] == 0 else "tomorrow"))
+    for x in r["nudge"]:
+        put(x, "nudge", f"no reply since {fmt_day(x['lastContact'])}")
+    for x in r["overdue"]:
+        put(x, "overdue", f"was due {fmt_day(x['nextFollowUp'])}", min(x["daysLate"], 14) / 2)
+    for x in r["due"]:
+        if x["inDays"] == 0:
+            put(x, "due", "due today")
+    for x in r["reachOut"]:
+        put(x, "reachOut", "not contacted yet")
+    for x in r["cold"]:
+        put(x, "cold", f"last talked {x['daysSince']} days ago")
+    return sorted(best.values(), key=lambda x: (-x["score"], x["name"] or ""))[:n]
+
+
+def merge(data, keep, other):
+    """Fold one contact into another: both logs, promises, jobs and tags; blanks filled from the second."""
+    a, b = (next((c for c in data["contacts"] if c["id"] == i), None) for i in (keep, other))
+    if not a or not b or a is b:
+        sys.exit("--merge needs two different contact ids: the one to keep, then the one to fold in")
+    for k, uniq in (("log", ("date", "summary")), ("owe", ("what",)), ("jobs", ("company", "title", "url")), ("occasions", ("what", "date"))):
+        seen, rows = set(), []
+        for e in (a.get(k) or []) + (b.get(k) or []):
+            key = tuple(str(e.get(f) or "").lower() for f in uniq)
+            if key not in seen:
+                seen.add(key)
+                rows.append(e)
+        if rows:
+            a[k] = sorted(rows, key=lambda e: e.get("date") or "") if k == "log" else rows
+    a["tags"] = list(dict.fromkeys((a.get("tags") or []) + (b.get("tags") or [])))
+    notes = [x.strip() for x in (a.get("notes"), b.get("notes")) if x and x.strip()]
+    a["notes"] = "\n".join(dict.fromkeys(notes))
+    for k, v in b.items():
+        if k not in ("id", "status", "nextFollowUp", "lastContact") and not a.get(k) and v:
+            a[k] = v
+    a["lastContact"] = iso(last_contact(a))
+    dates = [x for x in (d(a.get("nextFollowUp")), d(b.get("nextFollowUp"))) if x]
+    a["nextFollowUp"] = iso(min(dates)) if dates else None
+    if a.get("status") == "new" and a.get("log"):
+        a["status"] = "waiting" if trailing_out(a) else "active"
+    data["contacts"].remove(b)
+    return {"contact": a, "delete": other}
 
 
 def rows_of(blob):
@@ -694,7 +783,7 @@ def ics(data, today):
             lines += ["RRULE:FREQ=YEARLY"] if yearly else []
             lines += ["SUMMARY:" + esc(f"{c.get('name')}: {o.get('what') or 'occasion'}"),
                       "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Occasion coming up",
-                      f"TRIGGER:-P{int(o.get('remindDays') or 7)}D", "END:VALARM", "END:VEVENT"]
+                      f"TRIGGER:-P{num(o.get('remindDays'), 7)}D", "END:VALARM", "END:VEVENT"]
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"
 
@@ -717,6 +806,9 @@ def main(argv=None):
     ap.add_argument("--owe")
     ap.add_argument("--owe-by")
     ap.add_argument("--done")
+    ap.add_argument("--what", help="with --done: only the promise containing this text")
+    ap.add_argument("--top", type=int)
+    ap.add_argument("--merge", nargs=2, metavar=("KEEP", "OTHER"))
     ap.add_argument("--brief")
     ap.add_argument("--who-at")
     ap.add_argument("--occasions", action="store_true")
@@ -759,9 +851,14 @@ def main(argv=None):
         c = next((x for x in data["contacts"] if x["id"] == a.done), None)
         if not c:
             sys.exit(f"no contact with id {a.done!r}")
-        for o in c.get("owe") or []:
+        todo = [o for o in c.get("owe") or [] if not o.get("done") and (not a.what or a.what.lower() in str(o.get("what")).lower())]
+        if a.what and not todo:
+            sys.exit(f"no open promise to {c.get('name')} matching {a.what!r}")
+        for o in todo:
             o["done"] = True
         out = c
+    elif a.merge:
+        out = merge(data, *a.merge)
     elif a.log:
         out = log(data, a.log, a.summary, a.channel, a.dir, d(a.on), d(a.next), today, a.owe, d(a.owe_by))
     elif a.import_tracker:
@@ -772,6 +869,11 @@ def main(argv=None):
         return 0
     else:
         r = report(data, today, a.days)
+        if a.top:
+            rows = top(r, data, today, a.top)
+            print("\n".join(f"{i}. {x['name']}" + (f" ({x['company']})" if x["company"] else "") + f": {x['why']} [{x['kind']}]" for i, x in enumerate(rows, 1))
+                  or "Nobody needs a message today." if a.md else json.dumps(rows, indent=1))
+            return 0
         print(md(r, data, today) if a.md else json.dumps(r, indent=1))
         return 0
     if a.write:
