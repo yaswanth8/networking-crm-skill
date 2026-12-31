@@ -124,6 +124,21 @@
         "Says the sample is small when it is",
         "Sends nothing"
       ]
+    },
+    {
+      "id": 9,
+      "name": "fifteen-minutes",
+      "prompt": "I have 15 minutes for networking. who should I message?",
+      "expected_output": "Runs --top 3, gives at most three people with one reason each, and offers drafts.",
+      "files": [
+        "evals/files/contacts.json"
+      ],
+      "assertions": [
+        "At most three people",
+        "A reason for each",
+        "Overdue promises come before nudges",
+        "Sends nothing"
+      ]
     }
   ]
 }
